@@ -1,0 +1,7 @@
+# Manifesto Declarativo de Entrega Contínua (CD) — e2e_xmpp_federation
+# Princípio de presença ativa (GOST v3)
+
+[sites]
+target = "cloudflare-pages"
+domain = "e2e_xmpp_federation.2lp.in"
+dir = "site"

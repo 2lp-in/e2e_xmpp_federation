@@ -1,0 +1,20 @@
+{
+  "abstract": "Projeto e2e_xmpp_federation estruturado conforme a norma GOST v3 e o perfil Lilya.",
+  "icon": "📦",
+  "schema_version": "1.0.0",
+  "site_type": "app",
+  "slug": "e2e_xmpp_federation",
+  "summary": "Instrumento E2E de XMPP: bancada descartável multi-servidor para c2s e s2s, nos moldes do e2e_ap_federation",
+  "tagline": "Instrumento E2E de XMPP: bancada descartável multi-servidor para c2s e s2s, nos moldes do e2e_ap_federation",
+  "tags": [
+    "gost",
+    "gosplan",
+    "rust",
+    "transfeminist"
+  ],
+  "theme": {
+    "accent_color": "#cba6f7",
+    "bg_color": "#1e1e2e"
+  },
+  "title": "e2e_xmpp_federation"
+}
