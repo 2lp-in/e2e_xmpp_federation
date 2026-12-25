@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Harness descartável do Prosody (ticket #6): o primeiro
+  servidor real do estágio R em `src/prosody.rs` — Prosody
+  0.12.4 pinado (pacote 0.12.4-1build3, conferido a cada
+  provisionamento), configurado do zero pela bancada com
+  federação segura, contas de bancada e driver conforme o
+  contrato; rodada c2s (C1–C8) e rodada s2s por SASL
+  EXTERNAL verdes contra a instância descartável, com
+  desmontagem provada, e a presença com prioridade do
+  agente discriminada por uma terceira conta observadora.
 - Peer s2s roteirizado (ticket #4): a outra ponta da
   federação em `src/peer/` — STARTTLS e Direct TLS, SASL
   EXTERNAL com verificador que aceita EKU serverAuth

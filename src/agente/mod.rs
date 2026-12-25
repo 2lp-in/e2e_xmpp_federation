@@ -14,6 +14,14 @@ use std::time::{Duration, Instant};
 use conexao::Conexao;
 use stanza::{ErroLeitura, EventoXml, atributo, corpo_tag, escapar};
 
+/// O `from` é do JID bare pedido? Servidor real entrega
+/// presença e mensagem com o JID completo (com recurso);
+/// o falso da bancada usava o bare. Aceitar os dois é o
+/// comportamento de cliente de verdade (achado do #6).
+fn do_jid(from: &str, bare: &str) -> bool {
+    from == bare || from.starts_with(&format!("{bare}/"))
+}
+
 /// Como o agente se conecta e se apresenta.
 #[derive(Debug, Clone)]
 pub struct ConfigConexao {
@@ -525,11 +533,25 @@ impl Agente {
         self.enviar_bruto("<presence/>", "C3")
     }
 
+    /// Anuncia presença com prioridade explícita — cliente
+    /// secundário se anuncia com prioridade menor (é o que
+    /// faz o servidor entregar o original pro recurso
+    /// principal e a cópia carbon pro secundário; achado
+    /// do #6 contra o Prosody real).
+    pub fn anunciar_presenca_prioridade(&mut self, prioridade: i8) -> Result<(), ErroAgente> {
+        self.enviar_bruto(
+            &format!("<presence><priority>{prioridade}</priority></presence>"),
+            "C3",
+        )
+    }
+
     pub fn esperar_presenca(&mut self, de: &str, tipo: Option<&str>) -> Result<String, ErroAgente> {
         let de = de.to_string();
         self.esperar_elemento("C3", |el| {
             el.contains("<presence")
-                && atributo(el, "from").as_deref() == Some(de.as_str())
+                && atributo(el, "from")
+                    .map(|f| do_jid(&f, &de))
+                    .unwrap_or(false)
                 && match tipo {
                     None => atributo(el, "type").is_none(),
                     Some(t) => atributo(el, "type").as_deref() == Some(t),
@@ -592,7 +614,9 @@ impl Agente {
         let alvo = format!("<body>{}</body>", escapar(corpo));
         self.esperar_elemento("C4", |el| {
             el.contains("<message")
-                && atributo(el, "from").as_deref() == Some(de.as_str())
+                && atributo(el, "from")
+                    .map(|f| do_jid(&f, &de))
+                    .unwrap_or(false)
                 && el.contains(&alvo)
         })
     }
@@ -662,8 +686,10 @@ impl Agente {
         }
     }
 
-    /// Confirma ao servidor as primeiras `h` stanzas do stream
-    /// (XEP-0198): é a confirmação que a retomada cobra.
+    /// Confirma ao servidor as primeiras `h` stanzas que a
+    /// cliente RECEBEU dele (XEP-0198): é a confirmação que
+    /// a retomada cobra. Confirmar além do recebido é
+    /// violação — servidor real revoga o token e derruba.
     pub fn confirmar_ate(&mut self, h: u64) -> Result<(), ErroAgente> {
         self.enviar_bruto(&format!("<a xmlns='urn:xmpp:sm:3' h='{h}'/>"), "C8")
     }
