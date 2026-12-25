@@ -8,6 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Harness descartável do Burburinho (ticket #9): o primeiro
+  sistema sob teste da casa em `src/burburinho.rs` — binário
+  construído do commit pinado no driver e registrado na
+  rodada, confiança na CA da bancada por `SSL_CERT_FILE`,
+  DNS de bancada em namespace de montagem; suíte de
+  contrato, rodada c2s (C1–C8) e rodada s2s (EXTERNAL,
+  certificado estilo Let's Encrypt e dialback) verdes
+  contra a instância descartável. Três achados medidos
+  viraram tickets no repo dele: burburinho#65 (handshake
+  STARTTLS da 5222 com teto de 100 ms), burburinho#67
+  (disco sem `from`) e burburinho#68 (cópia `received`
+  de carbons no caminho de JID bare) — os dois últimos
+  entram nos testes como divergência nomeada com guarda.
+  Correções de bancada no mesmo ticket: a consulta de
+  disco do peer agora espera a resposta na via contrária
+  (stream s2s é unidirecional) e o passo C8 lê a segunda
+  stanza antes de confirmar só a primeira.
 - Harness descartável do Prosody (ticket #6): o primeiro
   servidor real do estágio R em `src/prosody.rs` — Prosody
   0.12.4 pinado (pacote 0.12.4-1build3, conferido a cada
