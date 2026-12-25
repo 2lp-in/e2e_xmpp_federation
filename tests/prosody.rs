@@ -1,0 +1,203 @@
+//! Aceite do ticket #6: a suíte de contrato contra o driver
+//! do Prosody, a rodada c2s com o agente validador e a
+//! rodada s2s com o peer roteirizado — tudo contra um
+//! Prosody 0.12.4 descartável, configurado do zero.
+
+use e2e_xmpp_federation::agente::{Agente, ConfigConexao};
+use e2e_xmpp_federation::contrato::executar_suite;
+use e2e_xmpp_federation::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
+use e2e_xmpp_federation::peer::{CaminhoAutenticacao, ConfigPeer, Peer, Rede, VarianteCert};
+use e2e_xmpp_federation::prosody::ProsodyDriver;
+use std::sync::Arc;
+use std::time::Duration;
+
+fn capacidades() -> Capacidades {
+    Capacidades {
+        mam: true,
+        carbons: true,
+        stream_management: true,
+        dialback: true,
+        websocket: false,
+        // O Prosody 0.12 não oferece s2s em TLS direto; a
+        // bancada não declara o que o artefato não tem.
+        direct_tls: false,
+    }
+}
+
+fn pedido() -> Pedido {
+    Pedido {
+        dominio: "alfa.test".to_string(),
+        cenario: CenarioCertificado::CaBancada,
+        capacidades: capacidades(),
+    }
+}
+
+fn cfg_agente(d: &ProsodyDriver, usuario: &str, recurso: &str, sm: bool) -> ConfigConexao {
+    let e = d.enderecos().expect("enderecos");
+    ConfigConexao {
+        host: "127.0.0.1".to_string(),
+        porta: e.c2s_starttls.expect("porta c2s"),
+        dominio: "alfa.test".to_string(),
+        usuario: usuario.to_string(),
+        senha: "senha-de-bancada".to_string(),
+        recurso: recurso.to_string(),
+        ca_der: d.ca_der(),
+        sm,
+        timeout: Duration::from_secs(10),
+    }
+}
+
+#[test]
+fn suite_de_contrato_contra_o_prosody() {
+    let mut d = ProsodyDriver::novo();
+    let rel = executar_suite(&mut d, &pedido());
+    assert!(
+        rel.aprovado(),
+        "itens reprovados: {:?}",
+        rel.reprovados().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn rodada_c2s_com_o_agente_validador() {
+    let mut d = ProsodyDriver::novo();
+    d.provisionar(&pedido()).expect("provisionar");
+    d.criar_conta("alice", "senha-de-bancada").expect("alice");
+    d.criar_conta("bob", "senha-de-bancada").expect("bob");
+
+    // C1 + C3: as duas pontas sobem, roster mútuo, presença
+    // e mensagem com os dois online.
+    let mut alice = Agente::conectar_starttls(&cfg_agente(&d, "alice", "celular", false))
+        .expect("alice conecta");
+    let mut bob =
+        Agente::conectar_starttls(&cfg_agente(&d, "bob", "celular", false)).expect("bob conecta");
+    alice.adicionar_roster("bob@alfa.test").expect("roster a");
+    bob.esperar_assinatura_de("alice@alfa.test")
+        .expect("bob ve assinatura");
+    bob.aprovar_assinatura("alice@alfa.test")
+        .expect("bob aprova");
+    alice
+        .esperar_assinatura_de("bob@alfa.test")
+        .expect("alice ve volta");
+    alice
+        .aprovar_assinatura("bob@alfa.test")
+        .expect("alice aprova");
+    alice.anunciar_presenca().expect("presenca a");
+    bob.anunciar_presenca().expect("presenca b");
+    bob.esperar_presenca("alice@alfa.test", None)
+        .expect("bob ve alice");
+    alice
+        .enviar_mensagem("bob@alfa.test", "rodada prosody um")
+        .expect("envia");
+    bob.esperar_mensagem("alice@alfa.test", "rodada prosody um")
+        .expect("bob recebe");
+
+    // C4: offline — bob sai, alice manda, bob volta e recebe.
+    bob.sair().expect("bob sai");
+    alice
+        .enviar_mensagem("bob@alfa.test", "guardada no prosody")
+        .expect("envia offline");
+    let mut bob = Agente::conectar_starttls(&cfg_agente(&d, "bob", "celular", false))
+        .expect("bob volta");
+    bob.anunciar_presenca().expect("presenca volta");
+    bob.esperar_mensagem("alice@alfa.test", "guardada no prosody")
+        .expect("bob recebe offline");
+
+    // C5: MAM — o arquivo da conversa responde com a mensagem.
+    let arq = bob
+        .consultar_arquivo("alice@alfa.test")
+        .expect("mam responde");
+    assert!(arq.total >= 1, "mam vazio: {arq:?}");
+    assert!(
+        arq.corpos.iter().any(|c| c.contains("rodada prosody um")),
+        "mam sem a mensagem: {:?}",
+        arq.corpos
+    );
+
+    // C6: carbons — o segundo recurso da alice recebe cópia.
+    let mut alice2 = Agente::conectar_starttls(&cfg_agente(&d, "alice", "tablet", false))
+        .expect("alice tablet");
+    alice2.ligar_carbons().expect("carbons on");
+    alice2.anunciar_presenca().expect("presenca tablet");
+    bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
+        .expect("bob envia");
+    alice2
+        .esperar_carbon("copia pra familia")
+        .expect("carbon chega");
+
+    // C7: SM — queda sem adeus e retomada sem reenvio.
+    let mut sm = Agente::conectar_starttls(&cfg_agente(&d, "alice", "sm", true))
+        .expect("alice sm");
+    let previd = sm.previd().expect("previd").to_string();
+    sm.enviar_mensagem("bob@alfa.test", "sobrevive a queda")
+        .expect("envia sm");
+    sm.confirmar_ate(1).expect("confirma");
+    sm.derrubar_sem_adeus();
+    let retomada = Agente::retomar(&cfg_agente(&d, "alice", "sm", true), &previd, 1)
+        .expect("retoma");
+    assert!(
+        retomada.stanzas_reenviadas().is_empty(),
+        "reenviou: {:?}",
+        retomada.stanzas_reenviadas()
+    );
+
+    // C2: TLS direto na porta legacy_ssl.
+    let mut direta = {
+        let mut c = cfg_agente(&d, "alice", "direto", false);
+        c.porta = d
+            .enderecos()
+            .expect("enderecos")
+            .c2s_direct_tls
+            .expect("porta direta");
+        Agente::conectar_tls_direto(&c).expect("tls direto")
+    };
+    direta.sair().expect("sai direto");
+
+    alice.sair().expect("alice sai");
+    bob.sair().expect("bob sai");
+    let prova = d.desmontar().expect("desmontar");
+    assert!(prova.completa(), "prova incompleta: {prova:?}");
+}
+
+#[test]
+fn rodada_s2s_external_com_o_peer() {
+    let rede: Arc<Rede> = Rede::nova();
+    let mut d = ProsodyDriver::da_rede(&rede);
+    d.provisionar(&pedido()).expect("provisionar");
+    d.criar_conta("alice", "senha-de-bancada").expect("alice");
+    let porta_s2s = d.enderecos().expect("enderecos").s2s_starttls.expect("s2s");
+
+    let beta = Peer::subir(ConfigPeer {
+        rede: rede.clone(),
+        dominio: "beta.test".to_string(),
+        usuario: "emissario".to_string(),
+        variante: VarianteCert::Completo,
+        oferecer_external: true,
+        aceitar_dialback: true,
+    })
+    .expect("peer sobe");
+
+    let sessao = beta
+        .conectar_em("127.0.0.1", porta_s2s, "alfa.test")
+        .expect("conecta no prosody");
+    assert_eq!(
+        sessao.caminho(),
+        CaminhoAutenticacao::SaslExternal,
+        "a federacao com o prosody devia ser EXTERNAL"
+    );
+    sessao
+        .enviar_mensagem("alice@alfa.test", "federacao real no prosody")
+        .expect("envia");
+
+    let mut alice = Agente::conectar_starttls(&cfg_agente(&d, "alice", "celular", false))
+        .expect("alice conecta");
+    alice.anunciar_presenca().expect("presenca");
+    alice
+        .esperar_mensagem("emissario@beta.test", "federacao real no prosody")
+        .expect("alice recebe da federacao");
+    alice.sair().expect("alice sai");
+
+    beta.encerrar().expect("peer encerra");
+    let prova = d.desmontar().expect("desmontar");
+    assert!(prova.completa(), "prova incompleta: {prova:?}");
+}
