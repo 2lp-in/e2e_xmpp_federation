@@ -291,3 +291,136 @@ fn sabotagem_retomada_aparece_no_passo_c8() {
     assert_eq!(e.passo(), "C8");
     assert_eq!(e.codigo(), "ERR_SM");
 }
+
+// — Testes de discriminação (fase 7): cada espera tem que
+// recusar o que casa só pela metade, e os atos têm que ter
+// efeito observável, não só retorno Ok. —
+
+#[test]
+fn mensagem_de_outro_remetente_ou_outro_corpo_nao_casa() {
+    let b = bancada(None);
+    let (mut alice, mut bob) = par_assinado(&b);
+    bob.enviar_mensagem("alice@alfa.test", "corpo alvo")
+        .unwrap();
+    // Corpo certo, remetente errado: não casa.
+    let e = alice
+        .esperar_mensagem("alice@alfa.test/celular", "corpo alvo")
+        .unwrap_err();
+    assert_eq!(e.codigo(), "ERR_TIMEOUT_PASSO", "erro: {e}");
+    // Remetente certo, corpo errado: não casa.
+    let e = alice
+        .esperar_mensagem("bob@alfa.test/celular", "corpo que nao veio")
+        .unwrap_err();
+    assert_eq!(e.codigo(), "ERR_TIMEOUT_PASSO", "erro: {e}");
+    // E a mensagem certa continua lá pra espera certa.
+    alice
+        .esperar_mensagem("bob@alfa.test/celular", "corpo alvo")
+        .expect("a certa casa");
+}
+
+#[test]
+fn presenca_sem_o_tipo_pedido_nao_casa() {
+    let b = bancada(None);
+    let (mut alice, mut bob) = par_assinado(&b);
+    // Presença comum do Bob chega de novo; a espera por
+    // 'unavailable' não pode se saciar com ela.
+    bob.anunciar_presenca().unwrap();
+    let e = alice
+        .esperar_presenca("bob@alfa.test/celular", Some("unavailable"))
+        .unwrap_err();
+    assert_eq!(e.codigo(), "ERR_TIMEOUT_PASSO", "erro: {e}");
+}
+
+#[test]
+fn subscribed_nao_e_pedido_de_assinatura() {
+    let b = bancada(None);
+    let (mut alice, _bob) = par_assinado(&b);
+    // Da coreografia de assinatura restou na caixa da Alice
+    // um 'subscribed' do Bob: ele não é um 'subscribe' novo.
+    let e = alice.esperar_assinatura_de("bob@alfa.test").unwrap_err();
+    assert_eq!(e.codigo(), "ERR_TIMEOUT_PASSO", "erro: {e}");
+}
+
+#[test]
+fn mam_nao_confunde_mensagem_solta_com_resultado() {
+    let b = bancada(None);
+    let (mut alice, mut bob) = par_assinado(&b);
+    alice
+        .enviar_mensagem("bob@alfa.test", "conversa um")
+        .unwrap();
+    bob.esperar_mensagem("alice@alfa.test/celular", "conversa um")
+        .unwrap();
+    // Mensagem que a Alice ainda não leu fica na caixa dela
+    // durante a consulta: não é resultado de arquivo. A
+    // espera garante que ela pousou (o servidor arquiva
+    // antes de entregar, então o arquivo já a contém).
+    bob.enviar_mensagem("alice@alfa.test", "solta na caixa")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    let arquivo = alice.consultar_arquivo("bob@alfa.test").expect("consulta");
+    assert_eq!(arquivo.resultados.len(), arquivo.contagem);
+    assert!(
+        arquivo.resultados.iter().all(|r| r.contains("<result")),
+        "resultados: {:?}",
+        arquivo.resultados
+    );
+    assert_eq!(arquivo.contagem, 2, "as duas trocas arquivadas");
+}
+
+#[test]
+fn confirmar_ate_vale_quando_a_retomada_declara_menos() {
+    let b = bancada(None);
+    let (mut alice, mut bob) = par_assinado(&b);
+    alice.enviar_mensagem("bob@alfa.test", "uma").unwrap();
+    bob.esperar_mensagem("alice@alfa.test/celular", "uma")
+        .unwrap();
+    alice.enviar_mensagem("bob@alfa.test", "duas").unwrap();
+    bob.esperar_mensagem("alice@alfa.test/celular", "duas")
+        .unwrap();
+    // Bob confirmou as duas; mesmo declarando h=1 na
+    // retomada, nada volta: o servidor já drenou pelo <a>.
+    bob.confirmar_ate(2).expect("confirma as duas");
+    let previd = bob.previd().expect("previd").to_string();
+    bob.derrubar_sem_adeus();
+    let bob2 = Agente::retomar(
+        &cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true),
+        &previd,
+        1,
+    )
+    .expect("retomada");
+    assert_eq!(bob2.stanzas_reenviadas().len(), 0);
+}
+
+#[test]
+fn derrubar_sem_adeus_corta_mesmo_a_conexao() {
+    let b = bancada(None);
+    let (mut alice, mut bob) = par_assinado(&b);
+    bob.derrubar_sem_adeus();
+    alice
+        .enviar_mensagem("bob@alfa.test", "depois da queda")
+        .unwrap();
+    let e = bob
+        .esperar_mensagem("alice@alfa.test/celular", "depois da queda")
+        .unwrap_err();
+    assert_eq!(e.codigo(), "ERR_CONEXAO", "erro: {e}");
+}
+
+#[test]
+fn erro_se_descreve_com_codigo_e_passo_e_agente_com_jid() {
+    let b = bancada(None);
+    let e = Agente::conectar_starttls(&cfg(
+        &b,
+        b.porta_starttls,
+        "alice",
+        "senha-errada",
+        "celular",
+        false,
+    ))
+    .unwrap_err();
+    let texto = format!("{e}");
+    assert!(texto.contains("ERR_SASL"), "{texto}");
+    assert!(texto.contains("C1"), "{texto}");
+    let (alice, _bob) = par_assinado(&b);
+    let dbg = format!("{alice:?}");
+    assert!(dbg.contains("alice@alfa.test/celular"), "{dbg}");
+}
