@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Rodada inaugural (ticket #11): as trilhas
+  `s2s:federacao` e `s2s:federacao-le` põem Prosody e
+  Burburinho pra federar entre si como sistemas sob
+  teste, nos dois sentidos — disco (S1), mensagem com
+  SASL EXTERNAL (S2), presença cruzada sem vazamento
+  antes do aceite (S3) e a mesma federação com
+  certificados estilo Let's Encrypt dos dois lados
+  (S4). O DNS da rodada é compartilhado
+  (`src/dns.rs`): uma tabela e um respondedor pros
+  dois SUTs; o Prosody, cujo resolvedor libunbound
+  sintetiza NXDOMAIN pros TLDs de uso especial,
+  recebe o SRV do remoto por `local-data` na config
+  da instância e a federação anda pela via de TLS
+  direto (a saída STARTTLS dele não manda SNI). O
+  pacote da rodada inaugural está em
+  `docs/sessions/2026-12-25-inaugural/` — matriz
+  completa, única célula fora do "passa" é o C7 do
+  Burburinho como divergência nomeada
+  (burburinho#68).
 - Runner de comando único e pacote de auditoria em
   matriz (ticket #10): o binário `runner` seleciona as
   trilhas (`--trilha`), roda a rodada inteira contra
