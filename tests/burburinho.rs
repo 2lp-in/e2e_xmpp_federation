@@ -68,7 +68,6 @@ fn cfg_agente_prazo(
     }
 }
 
-
 /// O passo C1 medido com as tentativas à mostra: a
 /// subida STARTTLS da 5222 do Burburinho tem a corrida
 /// do burburinho#65 (o handshake herda o teto de leitura
@@ -375,8 +374,11 @@ fn rodada_s2s_com_o_peer() {
     // — S2, ida: o peer de certificado completo federa por
     // EXTERNAL com o Burburinho e a mensagem chega na
     // conta local.
-    let beta = Peer::subir(cfg_peer("beta.test", VarianteCert::Completo, true), rede.clone())
-        .expect("peer beta sobe");
+    let beta = Peer::subir(
+        cfg_peer("beta.test", VarianteCert::Completo, true),
+        rede.clone(),
+    )
+    .expect("peer beta sobe");
     d.registrar_srv(
         "beta.test",
         "beta.test",

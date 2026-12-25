@@ -68,8 +68,10 @@ impl FonteCa {
         &self,
         dominio: &str,
         cenario: CenarioCertificado,
-    ) -> (Vec<rustls::pki_types::CertificateDer<'static>>, rustls::pki_types::PrivateKeyDer<'static>)
-    {
+    ) -> (
+        Vec<rustls::pki_types::CertificateDer<'static>>,
+        rustls::pki_types::PrivateKeyDer<'static>,
+    ) {
         match (self, cenario) {
             (_, CenarioCertificado::Autoassinado) => folha_autoassinada(dominio),
             (FonteCa::Propria(ca), CenarioCertificado::CaBancada) => ca.folha(
@@ -166,10 +168,13 @@ fn socket_udp_bancada() -> Result<UdpSocket, ErroDriver> {
     .map_err(|e| ErroDriver::Provisionamento(format!("dns de bancada: {e}")))?;
     sock.set_reuse_address(true)
         .map_err(|e| ErroDriver::Provisionamento(format!("dns de bancada: {e}")))?;
-    sock.bind(&"127.0.0.1:53".parse::<std::net::SocketAddr>().unwrap().into())
-        .map_err(|e| {
-            ErroDriver::Provisionamento(format!("dns de bancada na porta 53: {e}"))
-        })?;
+    sock.bind(
+        &"127.0.0.1:53"
+            .parse::<std::net::SocketAddr>()
+            .unwrap()
+            .into(),
+    )
+    .map_err(|e| ErroDriver::Provisionamento(format!("dns de bancada na porta 53: {e}")))?;
     Ok(sock.into())
 }
 
@@ -190,7 +195,12 @@ fn responder_ao_cliente(cliente: std::net::SocketAddr, resp: &[u8]) {
         return;
     }
     if sock
-        .bind(&"127.0.0.1:53".parse::<std::net::SocketAddr>().unwrap().into())
+        .bind(
+            &"127.0.0.1:53"
+                .parse::<std::net::SocketAddr>()
+                .unwrap()
+                .into(),
+        )
         .is_err()
     {
         return;
@@ -223,11 +233,7 @@ fn responder_consulta(pacote: &[u8], tabela: &TabelaSrv) -> Option<Vec<u8>> {
             return None;
         }
         let fim = pos.checked_add(n)?;
-        rotulos.push(
-            std::str::from_utf8(pacote.get(pos..fim)?)
-                .ok()?
-                .to_string(),
-        );
+        rotulos.push(std::str::from_utf8(pacote.get(pos..fim)?).ok()?.to_string());
         pos = fim;
     }
     let qtype = u16::from_be_bytes([*pacote.get(pos)?, *pacote.get(pos + 1)?]);
@@ -238,10 +244,7 @@ fn responder_consulta(pacote: &[u8], tabela: &TabelaSrv) -> Option<Vec<u8>> {
     let tabela = tabela.lock().unwrap();
     let conhecido = tabela.a.contains(&nome)
         || tabela.srv.contains_key(&nome)
-        || tabela
-            .srv
-            .keys()
-            .any(|k| k.ends_with(&format!(".{nome}")));
+        || tabela.srv.keys().any(|k| k.ends_with(&format!(".{nome}")));
     let mut rcode: u16 = 0;
     let mut respostas: Vec<(u16, Vec<u8>)> = Vec::new();
     match qtype {
@@ -309,9 +312,7 @@ fn comando_texto(prog: &str, args: &[&str], dir: Option<&Path>) -> Result<String
     if let Some(d) = dir {
         cmd.current_dir(d);
     }
-    let saida = cmd
-        .output()
-        .map_err(|e| format!("{prog} {args:?}: {e}"))?;
+    let saida = cmd.output().map_err(|e| format!("{prog} {args:?}: {e}"))?;
     let texto = format!(
         "{}{}",
         String::from_utf8_lossy(&saida.stdout),
@@ -358,9 +359,7 @@ fn localizar_fonte() -> Result<PathBuf, ErroDriver> {
 fn raiz_cache() -> Result<PathBuf, ErroDriver> {
     let base = std::env::var("XDG_CACHE_HOME")
         .map(PathBuf::from)
-        .or_else(|_| {
-            std::env::var("HOME").map(|h| PathBuf::from(h).join(".cache"))
-        })
+        .or_else(|_| std::env::var("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .map_err(|_| ErroDriver::Provisionamento("sem HOME nem XDG_CACHE_HOME".to_string()))?;
     Ok(base.join("e2e-xmpp-federation").join("burburinho"))
 }

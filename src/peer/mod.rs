@@ -358,7 +358,10 @@ impl SessaoS2s {
                     return Ok(caixa.remove(pos));
                 }
             }
-            if let Some(el) = self.interna.esperar(Duration::from_millis(150), &casa) {
+            if let Some(el) = self
+                .interna
+                .esperar(Duration::from_millis(150), |el| casa(el))
+            {
                 return Ok(el);
             }
             if Instant::now() >= limite {
