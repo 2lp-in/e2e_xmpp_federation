@@ -8,6 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Runner de comando único e pacote de auditoria em
+  matriz (ticket #10): o binário `runner` seleciona as
+  trilhas (`--trilha`), roda a rodada inteira contra
+  servidores descartáveis, para na primeira falha
+  desmontando tudo, e deixa o pacote em
+  `docs/sessions/<data>-<id>/` — `placar.md` com a
+  matriz trilhas × funções (cada célula marcada por via
+  c2s/s2s/contrato e resultado: passa, falha,
+  divergência nomeada com ticket, não suportado, não
+  executado), `transcript.md` e `artifacts/` por trilha.
+  A coreografia virou biblioteca (`src/rodada/`): as
+  trilhas de contrato, c2s e s2s são roteiros que os
+  testes dos drivers e o binário executam igual. É o
+  formato em que as trilhas seguintes (matriz de
+  servidores, XEPs) entram, nos moldes do e2e de
+  ActivityPub.
 - Harness descartável do Burburinho (ticket #9): o primeiro
   sistema sob teste da casa em `src/burburinho.rs` — binário
   construído do commit pinado no driver e registrado na

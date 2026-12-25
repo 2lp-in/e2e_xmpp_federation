@@ -12,6 +12,7 @@ pub mod driver;
 pub mod falso;
 pub mod peer;
 pub mod prosody;
+pub mod rodada;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

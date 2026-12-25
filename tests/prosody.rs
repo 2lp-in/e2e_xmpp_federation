@@ -2,13 +2,18 @@
 //! do Prosody, a rodada c2s com o agente validador e a
 //! rodada s2s com o peer roteirizado — tudo contra um
 //! Prosody 0.12.4 descartável, configurado do zero.
+//!
+//! Desde o ticket #10, as rodadas moram na biblioteca
+//! (`rodada::c2s::prosody`, `rodada::s2s::prosody`) e os
+//! testes daqui cobram o placar célula a célula — a mesma
+//! coreografia que o binário `runner` executa.
 
 use e2e_xmpp_federation::agente::{Agente, ConfigConexao};
 use e2e_xmpp_federation::contrato::executar_suite;
 use e2e_xmpp_federation::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
-use e2e_xmpp_federation::peer::{CaminhoAutenticacao, ConfigPeer, Peer, Rede, VarianteCert};
 use e2e_xmpp_federation::prosody::ProsodyDriver;
-use std::sync::{Arc, Mutex};
+use e2e_xmpp_federation::rodada::{Celula, Resultado, TrilhaResultado};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// Os testes deste arquivo sobem servidores reais e dividem
@@ -57,6 +62,24 @@ fn cfg_agente(d: &ProsodyDriver, usuario: &str, recurso: &str, sm: bool) -> Conf
     }
 }
 
+fn celula(t: &TrilhaResultado, funcao: &str) -> Celula {
+    t.celulas
+        .iter()
+        .find(|c| c.funcao == funcao)
+        .cloned()
+        .unwrap_or_else(|| panic!("trilha {} sem célula {funcao}", t.nome))
+}
+
+fn assert_passa(t: &TrilhaResultado, funcao: &str) {
+    let c = celula(t, funcao);
+    assert!(
+        matches!(c.resultado, Resultado::Passa),
+        "{funcao} devia passar: {:?} (evidência: {})",
+        c.resultado,
+        c.evidencia
+    );
+}
+
 #[test]
 fn suite_de_contrato_contra_o_prosody() {
     let _trava = travar();
@@ -72,128 +95,17 @@ fn suite_de_contrato_contra_o_prosody() {
 #[test]
 fn rodada_c2s_com_o_agente_validador() {
     let _trava = travar();
-    let mut d = ProsodyDriver::novo();
-    d.provisionar(&pedido()).expect("provisionar");
-    d.criar_conta("alice", "senha-de-bancada").expect("alice");
-    d.criar_conta("bob", "senha-de-bancada").expect("bob");
-
-    // C1 + C3: as duas pontas sobem, roster mútuo, presença
-    // e mensagem com os dois online.
-    let mut alice = Agente::conectar_starttls(&cfg_agente(&d, "alice", "celular", false))
-        .expect("alice conecta");
-    let mut bob =
-        Agente::conectar_starttls(&cfg_agente(&d, "bob", "celular", false)).expect("bob conecta");
-    // Presença inicial antes do roster: é ela que destrava a
-    // entrega dos pedidos de assinatura no Prosody.
-    alice.anunciar_presenca().expect("presenca a");
-    bob.anunciar_presenca().expect("presenca b");
-    alice.adicionar_roster("bob@alfa.test").expect("roster a");
-    bob.esperar_assinatura_de("alice@alfa.test")
-        .expect("bob ve assinatura");
-    bob.aprovar_assinatura("alice@alfa.test")
-        .expect("bob aprova");
-    alice
-        .esperar_assinatura_de("bob@alfa.test")
-        .expect("alice ve volta");
-    alice
-        .aprovar_assinatura("bob@alfa.test")
-        .expect("alice aprova");
-    // Com a assinatura de pé, a alice reanuncia: é o
-    // reanúncio que o Prosody entrega pro novo assinante
-    // (ele sonda, e o cliente de verdade reanuncia).
-    alice.anunciar_presenca().expect("presenca pos-roster");
-    bob.esperar_presenca("alice@alfa.test", None)
-        .expect("bob ve alice");
-    alice
-        .enviar_mensagem("bob@alfa.test", "rodada prosody um")
-        .expect("envia");
-    bob.esperar_mensagem("alice@alfa.test", "rodada prosody um")
-        .expect("bob recebe");
-
-    // C4: offline — bob sai, alice manda, bob volta e recebe.
-    bob.sair().expect("bob sai");
-    // O servidor precisa processar o logout: mensagem
-    // enviada com a sessão ainda morrendo não cai na caixa
-    // offline (corrida real, provada em rodada).
-    std::thread::sleep(Duration::from_millis(500));
-    alice
-        .enviar_mensagem("bob@alfa.test", "guardada no prosody")
-        .expect("envia offline");
-    let mut bob =
-        Agente::conectar_starttls(&cfg_agente(&d, "bob", "celular", false)).expect("bob volta");
-    bob.anunciar_presenca().expect("presenca volta");
-    bob.esperar_mensagem("alice@alfa.test", "guardada no prosody")
-        .expect("bob recebe offline");
-
-    // C5: MAM — o arquivo da conversa responde com a mensagem.
-    let arq = bob
-        .consultar_arquivo("alice@alfa.test")
-        .expect("mam responde");
-    assert!(arq.contagem >= 1, "mam vazio: {arq:?}");
+    let t = e2e_xmpp_federation::rodada::c2s::prosody();
+    // A coreografia inteira da SPEC-001, na numeração
+    // dela: C1 login, C2 TLS direto, C3 roster/presença,
+    // C4 ao vivo, C5 offline, C6 MAM, C7 carbons, C8 SM.
+    for f in ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"] {
+        assert_passa(&t, f);
+    }
     assert!(
-        arq.resultados
-            .iter()
-            .any(|r| r.contains("rodada prosody um")),
-        "mam sem a mensagem: {:?}",
-        arq.resultados
+        t.desmontagem.is_some(),
+        "a rodada devia desmontar com prova"
     );
-
-    // C6: carbons — o segundo recurso da alice recebe cópia.
-    let mut alice2 =
-        Agente::conectar_starttls(&cfg_agente(&d, "alice", "tablet", false)).expect("alice tablet");
-    alice2.ligar_carbons().expect("carbons on");
-    // Prioridade menor que a do celular: o Prosody só
-    // carbon-copia pros recursos fora da prioridade máxima.
-    alice2
-        .anunciar_presenca_prioridade(-1)
-        .expect("presenca tablet");
-    bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
-        .expect("bob envia");
-    alice2
-        .esperar_carbon("copia pra familia")
-        .expect("carbon chega");
-
-    // C7: SM — queda sem adeus e retomada sem reenvio.
-    // O `h` do XEP-0198 conta o que a cliente RECEBEU do
-    // servidor: quem confirma stanza que o servidor não
-    // mandou tem o token de retomada revogado (o Prosody
-    // real derruba a sessão; o falso da bancada tolerava).
-    let mut sm = Agente::conectar_starttls(&cfg_agente(&d, "alice", "sm", true)).expect("alice sm");
-    let previd = sm.previd().expect("previd").to_string();
-    bob.enviar_mensagem("alice@alfa.test/sm", "sobrevive a queda")
-        .expect("bob envia");
-    sm.esperar_mensagem("bob@alfa.test", "sobrevive a queda")
-        .expect("alice recebe na sessao sm");
-    sm.confirmar_ate(1).expect("confirma a recebida");
-    sm.derrubar_sem_adeus();
-    // O servidor precisa notar a queda pra hibernar a
-    // sessão: retomar antes disso é item-not-found de
-    // verdade (corrida real de cliente, provada no log).
-    std::thread::sleep(Duration::from_millis(600));
-    let retomada =
-        Agente::retomar(&cfg_agente(&d, "alice", "sm", true), &previd, 1).expect("retoma");
-    assert!(
-        retomada.stanzas_reenviadas().is_empty(),
-        "reenviou: {:?}",
-        retomada.stanzas_reenviadas()
-    );
-
-    // C2: TLS direto na porta legacy_ssl.
-    let mut direta = {
-        let mut c = cfg_agente(&d, "alice", "direto", false);
-        c.porta = d
-            .enderecos()
-            .expect("enderecos")
-            .c2s_direct_tls
-            .expect("porta direta");
-        Agente::conectar_tls_direto(&c).expect("tls direto")
-    };
-    direta.sair().expect("sai direto");
-
-    alice.sair().expect("alice sai");
-    bob.sair().expect("bob sai");
-    let prova = d.desmontar().expect("desmontar");
-    assert!(prova.completa(), "prova incompleta: {prova:?}");
 }
 
 #[test]
@@ -275,48 +187,10 @@ fn presenca_com_prioridade_visivel_pra_terceira_conta() {
 #[test]
 fn rodada_s2s_external_com_o_peer() {
     let _trava = travar();
-    let rede: Arc<Rede> = Rede::nova();
-    let mut d = ProsodyDriver::da_rede(&rede);
-    d.provisionar(&pedido()).expect("provisionar");
-    d.criar_conta("alice", "senha-de-bancada").expect("alice");
-    let porta_s2s = d.enderecos().expect("enderecos").s2s_starttls.expect("s2s");
-
-    let beta = Peer::subir(
-        ConfigPeer {
-            dominio: "beta.test".to_string(),
-            dominios: vec!["beta.test".to_string()],
-            segredo_dialback: "segredo-da-instalacao-beta.test".to_string(),
-            variante: VarianteCert::Completo,
-            segura: false,
-            oferecer_external: true,
-            registrar_na_rede: true,
-            timeout: Duration::from_secs(8),
-        },
-        rede.clone(),
-    )
-    .expect("peer sobe");
-
-    let sessao = beta
-        .conectar_em("127.0.0.1", porta_s2s, "alfa.test")
-        .expect("conecta no prosody");
-    assert_eq!(
-        sessao.caminho(),
-        CaminhoAutenticacao::Externo,
-        "a federacao com o prosody devia ser EXTERNAL"
+    let t = e2e_xmpp_federation::rodada::s2s::prosody();
+    assert_passa(&t, "S2");
+    assert!(
+        t.desmontagem.is_some(),
+        "a rodada devia desmontar com prova"
     );
-    sessao
-        .enviar_mensagem("alice@alfa.test", "federacao real no prosody")
-        .expect("envia");
-
-    let mut alice = Agente::conectar_starttls(&cfg_agente(&d, "alice", "celular", false))
-        .expect("alice conecta");
-    alice.anunciar_presenca().expect("presenca");
-    alice
-        .esperar_mensagem("bancada@beta.test", "federacao real no prosody")
-        .expect("alice recebe da federacao");
-    alice.sair().expect("alice sai");
-
-    drop(beta);
-    let prova = d.desmontar().expect("desmontar");
-    assert!(prova.completa(), "prova incompleta: {prova:?}");
 }
