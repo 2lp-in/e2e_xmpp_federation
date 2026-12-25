@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Peer s2s roteirizado (ticket #4): a outra ponta da
+  federação em `src/peer/` — STARTTLS e Direct TLS, SASL
+  EXTERNAL com verificador que aceita EKU serverAuth
+  (regressão do burburinho#50), dialback XEP-0220 nos
+  quatro papéis, certificados por cenário (Completo,
+  EstiloLetsEncrypt, NaoConfiavel), caminho de
+  autenticação registrado sem maquiagem e erros de
+  federação nomeados.
 - Agente validador c2s (ticket #3): o cliente XMPP cru do
   estágio P em `src/agente/` — leitor de XML próprio,
   SCRAM-SHA-256, STARTTLS e Direct TLS contra a CA da

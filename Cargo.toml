@@ -10,9 +10,8 @@ base64 = "0.22"
 hmac = "0.12"
 pbkdf2 = "0.12"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+rustls-webpki = "0.103"
 sha2 = "0.10"
-
-[dev-dependencies]
 rcgen = "0.13"
 
 [profile.release]
