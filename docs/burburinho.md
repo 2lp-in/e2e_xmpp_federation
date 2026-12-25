@@ -19,10 +19,19 @@ identificado**:
 - a fonte é localizada por `E2E_BURBURINHO_SRC` ou pelo
   clone irmão `../burburinho` (o layout da fábrica: os
   dois clones lado a lado em `~/workspace/gambi/`);
-- o commit sob teste é o `HEAD` da fonte no momento do
-  provisionamento, lido por `git rev-parse` e registrado
-  no driver (`commit_sob_teste()`), junto do hash
-  SHA-256 do binário construído;
+- o commit sob teste é **pinado no driver**
+  (`COMMIT_PINADO`), como a SPEC-001 manda pra versão
+  de SUT — nada de ler o `HEAD` da fonte a cada
+  provisionamento: a fonte é frente viva e o alvo
+  andava no meio da rodada (medido na execução deste
+  ticket: um commit novo da frente dele pousou durante
+  a suíte e disparou uma construção fria de minutos,
+  com cada teste arriscando um artefato diferente).
+  O pino só anda por ticket de atualização de versão;
+  `E2E_BURBURINHO_COMMIT` sobrepõe o pino pra essas
+  rodadas. O commit fica registrado no driver
+  (`commit_sob_teste()`), junto do hash SHA-256 do
+  binário construído;
 - a construção acontece **fora** da árvore da fonte:
   `git clone --local` pra um cache da bancada
   (`~/.cache/e2e-xmpp-federation/burburinho/<commit>/`),
@@ -50,9 +59,37 @@ diretório próprio sob o temporário do sistema:
   um arquivo da instância (o `coletar_logs` numera as
   linhas como instante, o mesmo contrato do Prosody);
 - disco lido pela conta de serviço com o maquinário do
-  agente (STARTTLS + SCRAM-SHA-256 + `disco#info`/
-  `disco#items`) — a consulta é a mesma do driver do
-  Prosody, compartilhada entre os dois drivers.
+  agente (SCRAM-SHA-256 + `disco#info`/`disco#items`),
+  pela porta de **Direct TLS** — a consulta pós-TLS é a
+  mesma do driver do Prosody, compartilhada entre os
+  dois drivers; a via de subida é que muda, pelo
+  defeito abaixo.
+
+## O defeito que a bancada mediu nele (burburinho#65)
+
+A subida STARTTLS da porta 5222 tem uma corrida: o
+laço de aceite arma o teto de leitura de 100 ms
+(`SESSION_POLL`) no soquete **antes** da negociação, e
+o `complete_io` do handshake herda o teto — sob
+qualquer soluço de escalonamento maior que 100 ms
+entre os voos do handshake, uma leitura devolve EAGAIN
+e a conexão morre (o cliente vê EOF). Medido nesta
+bancada sob carga: 1 em 8 logins STARTTLS mortos, com
+`ERR_TLS: handshake: Resource temporarily unavailable`
+no log dele; Direct TLS (5223) 3/3 limpos, e as outras
+portas (5269/5270) têm a postura certa — o teto só
+entra depois do handshake. O defeito é dele e está
+ticketado no repo dele (**burburinho#65**); a bancada
+não conserta SUT. O que ela faz:
+
+- o disco (leitura de bancada) sobe pela porta de
+  Direct TLS, cuja postura é a correta — medir o
+  defeito de novo a cada consulta não acrescenta nada;
+- o passo C1 da rodada c2s mede a subida STARTTLS como
+  ela é: tenta de novo **só** quando a falha é essa
+  (EOF de handshake), e o número de tentativas de cada
+  login vai pro placar, sem maquiagem. Qualquer outra
+  falha de conexão é dura.
 
 ## Os dois problemas de borda — e as respostas da bancada
 
@@ -74,24 +111,32 @@ sistema operacional:
    rodada EXTERNAL reprova e o fato vira ticket no repo
    dele — a bancada não finge que injetou âncora.
 2. **Resolução:** o processo sobe num **namespace de
-   montagem privado** (`unshare -m`), com dois arquivos
-   de bancada bind-montados sobre os do sistema, só pra
-   ele:
-   - `/etc/resolv.conf` de bancada: nameserver
-     `127.0.0.1` — um respondedor DNS mínimo do próprio
-     driver (UDP :53, thread da instância) que responde
-     consultas SRV dos domínios da coreografia a partir
-     de uma tabela que a rodada registra
-     (`registrar_srv`), e devolve resposta vazia pro
-     resto — é o "DNS da bancada" que a SPEC-001 pede;
-   - `/etc/hosts` de bancada: os domínios canônicos
-     (`alfa.test`, `beta.test`) apontando pra
-     `127.0.0.1`, que é por onde o `getaddrinfo` dele
-     resolve o alvo do SRV.
+   montagem privado** (`unshare -m`), com o
+   `/etc/resolv.conf` de bancada bind-montado sobre o do
+   sistema, só pra ele: nameserver `127.0.0.1`, um
+   respondedor DNS mínimo do próprio driver (UDP :53,
+   thread da instância) que responde SRV dos domínios
+   da coreografia a partir de uma tabela que a rodada
+   registra (`registrar_srv`), A dos nomes conhecidos
+   pra 127.0.0.1 e NXDOMAIN pro resto — é o "DNS da
+   bancada" que a SPEC-001 pede, e é por ele que
+   tanto o SRV dele quanto o `getaddrinfo` (que
+   consulta o mesmo resolv.conf) resolvem.
    O namespace morre com o processo; nenhum arquivo do
    sistema é alterado, nenhuma outra frente da máquina
    enxerga a bancada. A rede continua selada: o SUT só
    alcança o loopback e as pontas da bancada.
+
+   O fato de ambiente que este desenho respeita —
+   medido pela bancada de federação do próprio
+   Burburinho e reconferido aqui: nesta VM o envio UDP
+   por soquete **não conectado** é barrado (EPERM no
+   `sendto`), mas o envio por soquete UDP **conectado**
+   passa. O resolvedor dele já consulta por soquete
+   conectado; o respondedor da bancada devolve cada
+   resposta por um soquete conectado ao cliente,
+   amarrado na mesma porta 53 com `SO_REUSEADDR` —
+   sem isso, nenhuma resposta voltaria.
 
 E o caminho de volta do dialback: quando o SUT origina
 dialback pro peer, o peer (como recebedor) verifica a
@@ -109,6 +154,37 @@ verdadeiros, `direct_tls` verdadeiro (ele serve as duas
 portas diretas, c2s e s2s), `websocket` falso. Item não
 declarado a rodada não cobra; divergência entre o
 manifesto e o fio é achado.
+
+## Divergências nomeadas, com guarda
+
+Além do defeito do #65 (medido, contornado sem
+maquiagem), a rodada mediu duas divergências do SUT
+contra a régua da SPEC-001. As duas estão ticketadas
+no repo dele e entram nos testes como **divergência
+nomeada com guarda**: o teste afirma o comportamento
+divergente exato e reprova se ele mudar em qualquer
+direção — quando o SUT corrigir, a guarda quebra de
+propósito e o passo volta à forma da SPEC no mesmo
+movimento em que a guarda sai. Verde por maquiagem,
+não: o placar imprime as duas, nomeadas.
+
+- **burburinho#67 — disco sem `from`.** O resultado de
+  `disco#info`/`disco#items` pro próprio domínio sai
+  sem o atributo `from` (RFC 6120 §8.1.2.1), então o
+  anúncio cru não contém o domínio provisionado e o
+  item `disco` da suíte de contrato reprova só por
+  isso. A guarda confere que é o **único** item
+  reprovado e que a evidência tem a forma exata da
+  divergência (resposta com identidade, sem o domínio).
+- **burburinho#68 — C7-chegada.** No caminho de JID
+  bare, o Burburinho entrega o original a **todas** as
+  sessões ao vivo, inclusive a de prioridade −1, e não
+  gera a cópia `received` — desenho documentado em
+  `docs/carbons.md` dele, divergindo da RFC 6121
+  §8.5.2.1.1 e da coreografia C7 da SPEC-001 (a cópia
+  `sent` funciona). A guarda afirma as duas pontas: o
+  tablet recebe o original e **não** recebe o
+  `received`.
 
 ## As rodadas do aceite (tests/burburinho.rs)
 

@@ -526,7 +526,7 @@ impl ProsodyDriver {
 /// serviço e pergunta `disco#info`/`disco#items` ao próprio
 /// servidor, com as mesmas peças do agente validador
 /// (STARTTLS contra a CA da bancada + SCRAM-SHA-256).
-fn consultar_disco(
+pub(crate) fn consultar_disco(
     porta: u16,
     dominio: &str,
     senha: &str,
@@ -554,8 +554,41 @@ fn consultar_disco(
     let raiz = conexao::raiz_de_der(ca_der)?;
     let mut con = conexao::subir_tls(sock, dominio, raiz)?;
 
-    abrir_stream(&mut con, dominio)?;
-    let features = esperar_features(&mut con)?;
+    disco_apos_tls(&mut con, dominio, &mut scram)
+}
+
+/// A consulta de disco pela porta de Direct TLS: o
+/// mesmo fluxo pós-TLS, sem a subida STARTTLS. É a via
+/// que o driver do Burburinho usa — a subida STARTTLS
+/// da 5222 dele tem um defeito de corrida no handshake
+/// (burburinho#65) e o disco, que é leitura de bancada,
+/// não precisa medir o defeito de novo a cada consulta;
+/// quem mede o defeito é o passo C1 da rodada c2s.
+pub(crate) fn consultar_disco_tls_direto(
+    porta: u16,
+    dominio: &str,
+    senha: &str,
+    ca_der: &[u8],
+) -> Result<AnuncioDisco, String> {
+    let prazo = Duration::from_secs(15);
+    let sock = conexao::conectar_tcp("127.0.0.1", porta, prazo).map_err(|e| e.to_string())?;
+    let raiz = conexao::raiz_de_der(ca_der)?;
+    let mut con = conexao::subir_tls(sock, dominio, raiz)?;
+    let mut scram = ScramCliente::new(USUARIO_SERVICO, senha);
+    disco_apos_tls(&mut con, dominio, &mut scram)
+}
+
+/// O trecho comum das duas consultas: com o TLS já de
+/// pé, autentica a conta de serviço por SCRAM-SHA-256,
+/// faz o bind e lê `disco#info`/`disco#items` do
+/// domínio.
+fn disco_apos_tls(
+    con: &mut Conexao,
+    dominio: &str,
+    scram: &mut ScramCliente,
+) -> Result<AnuncioDisco, String> {
+    abrir_stream(con, dominio)?;
+    let features = esperar_features(con)?;
     if !features.contains("SCRAM-SHA-256") {
         return Err(format!("sem SCRAM-SHA-256 nas features: {features}"));
     }
@@ -564,23 +597,23 @@ fn consultar_disco(
         "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='SCRAM-SHA-256'>{primeiro}</auth>"
     ))
     .map_err(|e| e.to_string())?;
-    let challenge = esperar_elemento(&mut con, |el| el.contains("<challenge"))?;
+    let challenge = esperar_elemento(con, |el| el.contains("<challenge"))?;
     let corpo = texto_do_elemento(&challenge);
     let resposta = scram.responder(&corpo)?;
     con.escrever(&format!(
         "<response xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{resposta}</response>"
     ))
     .map_err(|e| e.to_string())?;
-    let sucesso = esperar_elemento(&mut con, |el| el.contains("<success"))?;
+    let sucesso = esperar_elemento(con, |el| el.contains("<success"))?;
     scram.conferir_sucesso(&texto_do_elemento(&sucesso))?;
 
-    abrir_stream(&mut con, dominio)?;
-    let _ = esperar_features(&mut con)?;
+    abrir_stream(con, dominio)?;
+    let _ = esperar_features(con)?;
     con.escrever(
         "<iq type='set' id='bind-disco'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><resource>disco</resource></bind></iq>",
     )
     .map_err(|e| e.to_string())?;
-    esperar_elemento(&mut con, |el| {
+    esperar_elemento(con, |el| {
         el.contains("id='bind-disco'") || el.contains("id=\"bind-disco\"")
     })?;
 
@@ -588,14 +621,14 @@ fn consultar_disco(
         "<iq type='get' to='{dominio}' id='disco-info'><query xmlns='http://jabber.org/protocol/disco#info'/></iq>"
     ))
     .map_err(|e| e.to_string())?;
-    let info = esperar_elemento(&mut con, |el| {
+    let info = esperar_elemento(con, |el| {
         el.contains("<iq") && (el.contains("id='disco-info'") || el.contains("id=\"disco-info\""))
     })?;
     con.escrever(&format!(
         "<iq type='get' to='{dominio}' id='disco-items'><query xmlns='http://jabber.org/protocol/disco#items'/></iq>"
     ))
     .map_err(|e| e.to_string())?;
-    let items = esperar_elemento(&mut con, |el| {
+    let items = esperar_elemento(con, |el| {
         el.contains("<iq") && (el.contains("id='disco-items'") || el.contains("id=\"disco-items\""))
     })?;
     let _ = con.escrever("</stream:stream>");

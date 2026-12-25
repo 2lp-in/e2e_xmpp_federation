@@ -12,6 +12,7 @@ pbkdf2 = "0.12"
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 rustls-webpki = "0.103"
 sha2 = "0.10"
+socket2 = "0.6"
 rcgen = "0.13"
 
 [profile.release]

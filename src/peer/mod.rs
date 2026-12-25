@@ -158,6 +158,16 @@ impl Rede {
         }
     }
 
+    /// Registra um servidor real (um SUT) na mini-DNS da
+    /// bancada: é por este registro que a verificação de
+    /// dialback de um peer encontra o autoritativo de um
+    /// domínio servido por implementação de verdade —
+    /// até o ticket #9 a rede só conhecia os próprios
+    /// peers.
+    pub fn registrar_servidor(&self, dominio: &str, starttls: u16, direta: u16) {
+        self.registrar(dominio, starttls, direta);
+    }
+
     fn registrar(&self, dominio: &str, starttls: u16, direta: u16) {
         self.enderecos
             .lock()
@@ -278,6 +288,7 @@ impl SessaoInterna {
 /// Uma sessão s2s estabelecida e o caminho que a autenticou.
 pub struct SessaoS2s {
     interna: Arc<SessaoInterna>,
+    estado: Arc<Estado>,
     dominio_local: String,
     seq: Arc<AtomicU64>,
     timeout: Duration,
@@ -325,13 +336,40 @@ impl SessaoS2s {
             "<iq from='{}' to='{para}' type='get' id='{id}'><query xmlns='{ns}'/></iq>",
             self.dominio_local
         ))?;
-        self.interna
-            .esperar(self.timeout, |el| {
-                el.contains("<iq")
-                    && atributo(el, "id").as_deref() == Some(id.as_str())
-                    && atributo(el, "type").as_deref() == Some("result")
-            })
-            .ok_or_else(|| ErroPeer::novo("S5", "ERR_S2S_TIMEOUT", None, "o disco não respondeu"))
+        // A resposta NÃO volta por esta sessão: stream s2s
+        // é unidirecional, e o resultado do disco viaja na
+        // via contrária (a que o outro lado abre pra cá),
+        // caindo na caixa compartilhada do peer — esperar
+        // só nas recebidas desta sessão era o defeito que
+        // a primeira medição contra um SUT de verdade
+        // (e2e_xmpp_federation#9) expôs. As duas fontes são
+        // consultadas: a caixa e, por via das dúvidas, as
+        // recebidas da própria sessão.
+        let casa = |el: &str| {
+            el.contains("<iq")
+                && atributo(el, "id").as_deref() == Some(id.as_str())
+                && atributo(el, "type").as_deref() == Some("result")
+        };
+        let limite = Instant::now() + self.timeout;
+        loop {
+            {
+                let mut caixa = self.estado.caixa.lock().unwrap();
+                if let Some(pos) = caixa.iter().position(|el| casa(el)) {
+                    return Ok(caixa.remove(pos));
+                }
+            }
+            if let Some(el) = self.interna.esperar(Duration::from_millis(150), &casa) {
+                return Ok(el);
+            }
+            if Instant::now() >= limite {
+                return Err(ErroPeer::novo(
+                    "S5",
+                    "ERR_S2S_TIMEOUT",
+                    None,
+                    "o disco não respondeu",
+                ));
+            }
+        }
     }
 }
 
@@ -498,6 +536,7 @@ impl Peer {
         if let Some(s) = self.estado.sessoes.lock().unwrap().get(&dominio).cloned() {
             let sessao = SessaoS2s {
                 interna: s,
+                estado: Arc::clone(&self.estado),
                 dominio_local: self.estado.cfg.dominio.clone(),
                 seq: Arc::clone(&self.estado.seq),
                 timeout: self.estado.cfg.timeout,
@@ -845,6 +884,7 @@ fn conectar_interno(
     let interna = estabelecer(estado, remoto, caminho, lig);
     Ok(SessaoS2s {
         interna,
+        estado: Arc::clone(estado),
         dominio_local: cfg.dominio.clone(),
         seq: Arc::clone(&estado.seq),
         timeout: cfg.timeout,
@@ -900,6 +940,16 @@ fn estabelecer(
 
 fn tratar_stanza(estado: &Arc<Estado>, sessao: &Arc<SessaoInterna>, el: &str) {
     sessao.anotar(el.to_string());
+    // Os iq também são espelhados na caixa: a resposta de
+    // uma consulta feita numa sessão chega pela via
+    // contrária (stream s2s é unidirecional) e é na caixa
+    // compartilhada que quem consultou a encontra. Sem
+    // `return` aqui: o iq `get` de disco ainda precisa
+    // cair no braço que o responde, mais abaixo.
+    if el.contains("<iq") {
+        estado.caixa.lock().unwrap().push(el.to_string());
+        estado.caixa_cv.notify_all();
+    }
     if el.contains("<message") || el.contains("<presence") {
         estado.caixa.lock().unwrap().push(el.to_string());
         estado.caixa_cv.notify_all();

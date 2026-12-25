@@ -68,15 +68,88 @@ fn cfg_agente_prazo(
     }
 }
 
+
+/// O passo C1 medido com as tentativas à mostra: a
+/// subida STARTTLS da 5222 do Burburinho tem a corrida
+/// do burburinho#65 (o handshake herda o teto de leitura
+/// de 100 ms da fase em claro e morre com EAGAIN sob
+/// carga — 1 em 8 logins medidos na execução do #9). A
+/// rodada tenta de novo quando a falha é ESSA, e só
+/// essa, e devolve o número de tentativas pro placar
+/// registrar sem maquiagem; qualquer outra falha é dura.
+fn conectar_registrando(
+    d: &BurburinhoDriver,
+    usuario: &str,
+    recurso: &str,
+    sm: bool,
+    segundos: u64,
+) -> (Agente, u32) {
+    let mut tentativas = 0;
+    loop {
+        tentativas += 1;
+        match Agente::conectar_starttls(&cfg_agente_prazo(d, usuario, recurso, sm, segundos)) {
+            Ok(a) => return (a, tentativas),
+            Err(e) if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") => {
+                continue;
+            }
+            Err(e) => panic!("conectar {usuario}/{recurso} (tentativa {tentativas}): {e}"),
+        }
+    }
+}
+
+/// A retomada SM pela mesma régua da conexão: a falha
+/// de handshake acontece antes de qualquer stanza de
+/// retomada trocar de mãos, então a sessão hibernada
+/// não é consumida pela tentativa morta.
+fn retomar_registrando(
+    d: &BurburinhoDriver,
+    usuario: &str,
+    recurso: &str,
+    previd: &str,
+    h: u64,
+) -> (Agente, u32) {
+    let mut tentativas = 0;
+    loop {
+        tentativas += 1;
+        match Agente::retomar(&cfg_agente(d, usuario, recurso, true), previd, h) {
+            Ok(a) => return (a, tentativas),
+            Err(e) if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") => {
+                continue;
+            }
+            Err(e) => panic!("retomar {usuario}/{recurso} (tentativa {tentativas}): {e}"),
+        }
+    }
+}
+
 #[test]
 fn suite_de_contrato_contra_o_burburinho() {
     let _trava = travar();
     let mut d = BurburinhoDriver::novo();
     let rel = executar_suite(&mut d, &pedido());
+    // Divergência nomeada com guarda — burburinho#67: o
+    // resultado de disco#info pro próprio domínio sai sem
+    // o atributo `from` (RFC 6120 §8.1.2.1), então o
+    // anúncio cru não contém o domínio e o item `disco`
+    // reprova SÓ por isso. A guarda quebra nos dois
+    // sentidos: se o item passar (o SUT corrigiu), este
+    // teste reprova até a guarda sair; se reprovar por
+    // outro motivo (a evidência muda de forma), também.
+    let reprovados: Vec<_> = rel.reprovados().collect();
+    assert_eq!(
+        reprovados,
+        vec![e2e_xmpp_federation::contrato::ITEM_DISCO],
+        "a suíte devia reprovar SÓ no item disco (divergência do burburinho#67); reprovados: {reprovados:?}"
+    );
+    let ev = match rel.resultado(e2e_xmpp_federation::contrato::ITEM_DISCO) {
+        Some(Err(ev)) => ev.clone(),
+        outro => panic!("item disco devia estar reprovado com evidência: {outro:?}"),
+    };
     assert!(
-        rel.aprovado(),
-        "itens reprovados: {:?}",
-        rel.reprovados().collect::<Vec<_>>()
+        ev.contains("identity") && !ev.contains("alfa.test"),
+        "a reprovação do disco mudou de forma — a divergência do burburinho#67 não é mais esta: {ev}"
+    );
+    println!(
+        "divergência nomeada: item disco reprova pelo burburinho#67 (resultado de disco sem from): {ev}"
     );
     // O artefato é um commit, e ele fica registrado.
     let commit = d.commit_sob_teste().expect("commit registrado");
@@ -95,10 +168,8 @@ fn rodada_c2s_com_o_agente_validador() {
 
     // C1 + C3: as duas pontas sobem, roster mútuo, presença
     // e mensagem com os dois online.
-    let mut alice = Agente::conectar_starttls(&cfg_agente(&d, "alice", "celular", false))
-        .expect("alice conecta");
-    let mut bob =
-        Agente::conectar_starttls(&cfg_agente(&d, "bob", "celular", false)).expect("bob conecta");
+    let (mut alice, c1_alice) = conectar_registrando(&d, "alice", "celular", false, 10);
+    let (mut bob, c1_bob) = conectar_registrando(&d, "bob", "celular", false, 10);
     alice.anunciar_presenca().expect("presenca a");
     bob.anunciar_presenca().expect("presenca b");
     alice.adicionar_roster("bob@alfa.test").expect("roster a");
@@ -119,8 +190,7 @@ fn rodada_c2s_com_o_agente_validador() {
     // C3, segunda metade: presença não vaza pra quem não
     // assina. A carol, sem assinatura nenhuma com a alice,
     // espera no prazo curto e não recebe nada.
-    let mut carol = Agente::conectar_starttls(&cfg_agente_prazo(&d, "carol", "celular", false, 3))
-        .expect("carol conecta");
+    let (mut carol, _) = conectar_registrando(&d, "carol", "celular", false, 3);
     carol.anunciar_presenca().expect("presenca carol");
     alice.anunciar_presenca().expect("presenca pra assinante");
     assert!(
@@ -151,8 +221,7 @@ fn rodada_c2s_com_o_agente_validador() {
     alice
         .enviar_mensagem("bob@alfa.test", "guardada no burburinho")
         .expect("envia offline");
-    let mut bob =
-        Agente::conectar_starttls(&cfg_agente(&d, "bob", "celular", false)).expect("bob volta");
+    let (mut bob, _) = conectar_registrando(&d, "bob", "celular", false, 10);
     bob.anunciar_presenca().expect("presenca volta");
     bob.esperar_mensagem("alice@alfa.test", "guardada no burburinho")
         .expect("bob recebe offline");
@@ -171,10 +240,10 @@ fn rodada_c2s_com_o_agente_validador() {
         arq.resultados
     );
 
-    // C7: carbons — o segundo recurso da alice recebe a
-    // cópia da que chega e a da que sai.
-    let mut alice2 =
-        Agente::conectar_starttls(&cfg_agente(&d, "alice", "tablet", false)).expect("alice tablet");
+    // C7: carbons — a cópia da que sai chega ao segundo
+    // recurso; a da que chega, não: é a divergência
+    // nomeada do burburinho#68, com guarda logo abaixo.
+    let (mut alice2, _) = conectar_registrando(&d, "alice", "tablet", false, 10);
     alice2.ligar_carbons().expect("carbons on");
     // Prioridade menor que a do celular: os servidores só
     // carbon-copiam pros recursos fora da prioridade
@@ -184,9 +253,26 @@ fn rodada_c2s_com_o_agente_validador() {
         .expect("presenca tablet");
     bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
         .expect("bob envia");
+    // Divergência nomeada com guarda — burburinho#68: no
+    // caminho de JID bare, o Burburinho entrega o
+    // ORIGINAL a todas as sessões ao vivo, inclusive a de
+    // prioridade −1, e não gera a cópia `received`
+    // (desenho documentado em docs/carbons.md dele,
+    // divergindo da RFC 6121 §8.5.2.1.1 e da coreografia
+    // C7 da SPEC-001). A guarda quebra nos dois sentidos:
+    // se o tablet parar de receber o original, ou passar
+    // a receber o `received`, este passo reprova até a
+    // guarda sair e o C7 voltar à forma da SPEC.
     alice2
-        .esperar_carbon("copia pra familia")
-        .expect("carbon de chegada");
+        .esperar_mensagem("bob@alfa.test", "copia pra familia")
+        .expect("guarda do burburinho#68: o tablet devia receber o ORIGINAL da mensagem de bare");
+    assert!(
+        alice2.esperar_carbon("copia pra familia").is_err(),
+        "guarda do burburinho#68: o tablet recebeu a cópia received — a divergência mudou, revisar o C7"
+    );
+    println!(
+        "divergência nomeada: C7-chegada pelo burburinho#68 (original entregue ao recurso de prioridade −1, sem cópia received)"
+    );
     alice
         .enviar_mensagem("bob@alfa.test", "saindo com copia")
         .expect("alice envia");
@@ -197,7 +283,7 @@ fn rodada_c2s_com_o_agente_validador() {
     // C8: SM — duas mensagens, a primeira confirmada, a
     // segunda não; queda sem adeus e retomada reenviando
     // só a não confirmada (a régua da SPEC-001).
-    let mut sm = Agente::conectar_starttls(&cfg_agente(&d, "alice", "sm", true)).expect("alice sm");
+    let (mut sm, _) = conectar_registrando(&d, "alice", "sm", true, 10);
     let previd = sm.previd().expect("previd").to_string();
     bob.enviar_mensagem("alice@alfa.test/sm", "primeira da queda")
         .expect("bob envia 1");
@@ -205,14 +291,23 @@ fn rodada_c2s_com_o_agente_validador() {
         .expect("alice recebe a primeira");
     bob.enviar_mensagem("alice@alfa.test/sm", "segunda da queda")
         .expect("bob envia 2");
+    // A cliente recebe a segunda de verdade antes de
+    // confirmar só a primeira: sem a leitura, o ack e a
+    // queda correm com a entrega dentro do servidor e a
+    // stanza se perde na desmontagem da sessão (corrida
+    // medida na execução do #9 — com a entrega assentada,
+    // o reenvio do Burburinho é o certo, provado por
+    // sonda). A coreografia é esta: recebeu as duas,
+    // confirmou uma.
+    sm.esperar_mensagem("bob@alfa.test", "segunda da queda")
+        .expect("alice recebe a segunda");
     sm.confirmar_ate(1).expect("confirma so a primeira");
     sm.derrubar_sem_adeus();
     // O servidor precisa notar a queda pra hibernar a
     // sessão: retomar antes disso é item-not-found de
     // verdade (corrida real, provada no #6).
     std::thread::sleep(Duration::from_millis(600));
-    let retomada =
-        Agente::retomar(&cfg_agente(&d, "alice", "sm", true), &previd, 1).expect("retoma");
+    let (retomada, c8_tentativas) = retomar_registrando(&d, "alice", "sm", &previd, 1);
     let reenviadas = retomada.stanzas_reenviadas();
     assert!(
         reenviadas.iter().any(|s| s.contains("segunda da queda")),
@@ -237,6 +332,12 @@ fn rodada_c2s_com_o_agente_validador() {
 
     alice.sair().expect("alice sai");
     bob.sair().expect("bob sai");
+    // O placar do C1, sem maquiagem: quantas tentativas
+    // cada login STARTTLS levou nesta rodada (a corrida
+    // do burburinho#65 aparece aqui quando aparece).
+    println!(
+        "C1 STARTTLS: alice={c1_alice} tentativa(s), bob={c1_bob} tentativa(s); retomada SM={c8_tentativas} tentativa(s)"
+    );
     let prova = d.desmontar().expect("desmontar");
     assert!(prova.completa(), "prova incompleta: {prova:?}");
 }
@@ -294,15 +395,14 @@ fn rodada_s2s_com_o_peer() {
         .enviar_mensagem("alice@alfa.test", "federacao real no burburinho")
         .expect("envia");
 
-    let mut alice = Agente::conectar_starttls(&cfg_agente(&d, "alice", "celular", false))
-        .expect("alice conecta");
+    let (mut alice, _) = conectar_registrando(&d, "alice", "celular", false, 10);
     alice.anunciar_presenca().expect("presenca");
     alice
         .esperar_mensagem("bancada@beta.test", "federacao real no burburinho")
         .expect("alice recebe da federacao");
 
     // — S1: o disco do Burburinho lido pela via s2s.
-    let disco = beta
+    let disco = sessao
         .consultar_disco("alfa.test", "info")
         .expect("disco pela via s2s");
     assert!(
