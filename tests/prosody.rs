@@ -8,8 +8,18 @@ use e2e_xmpp_federation::contrato::executar_suite;
 use e2e_xmpp_federation::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
 use e2e_xmpp_federation::peer::{CaminhoAutenticacao, ConfigPeer, Peer, Rede, VarianteCert};
 use e2e_xmpp_federation::prosody::ProsodyDriver;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Os testes deste arquivo sobem servidores reais e dividem
+/// a máquina: rodam um de cada vez, travados nesta mutex —
+/// em paralelo, os prazos de subida e entrega viram loteria
+/// de escalonamento (provado na linha de base da mutação).
+static TRAVA: Mutex<()> = Mutex::new(());
+
+fn travar() -> std::sync::MutexGuard<'static, ()> {
+    TRAVA.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn capacidades() -> Capacidades {
     Capacidades {
@@ -49,6 +59,7 @@ fn cfg_agente(d: &ProsodyDriver, usuario: &str, recurso: &str, sm: bool) -> Conf
 
 #[test]
 fn suite_de_contrato_contra_o_prosody() {
+    let _trava = travar();
     let mut d = ProsodyDriver::novo();
     let rel = executar_suite(&mut d, &pedido());
     assert!(
@@ -60,6 +71,7 @@ fn suite_de_contrato_contra_o_prosody() {
 
 #[test]
 fn rodada_c2s_com_o_agente_validador() {
+    let _trava = travar();
     let mut d = ProsodyDriver::novo();
     d.provisionar(&pedido()).expect("provisionar");
     d.criar_conta("alice", "senha-de-bancada").expect("alice");
@@ -186,6 +198,7 @@ fn rodada_c2s_com_o_agente_validador() {
 
 #[test]
 fn rodada_s2s_external_com_o_peer() {
+    let _trava = travar();
     let rede: Arc<Rede> = Rede::nova();
     let mut d = ProsodyDriver::da_rede(&rede);
     d.provisionar(&pedido()).expect("provisionar");
