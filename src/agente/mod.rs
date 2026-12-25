@@ -686,6 +686,43 @@ impl Agente {
         }
     }
 
+    /// A descoberta de um domínio remoto pela via s2s
+    /// (S1 da SPEC-001): manda `disco#info` e
+    /// `disco#items` endereçados ao domínio — o servidor
+    /// local roteia pela federação — e devolve os dois
+    /// XML crus do resultado pra quem chamou conferir
+    /// identidade e capacidades. Peça da rodada
+    /// inaugural (#11): entre dois SUTs, é assim que um
+    /// lado lê o anúncio do outro pelo fio de verdade.
+    pub fn consultar_disco_dominio(
+        &mut self,
+        dominio: &str,
+    ) -> Result<(String, String), ErroAgente> {
+        let mut respostas = Vec::new();
+        for ns in [
+            "http://jabber.org/protocol/disco#info",
+            "http://jabber.org/protocol/disco#items",
+        ] {
+            let id = self.proximo_id("disco");
+            self.enviar_bruto(
+                &format!("<iq type='get' id='{id}' to='{dominio}'><query xmlns='{ns}'/></iq>"),
+                "S1",
+            )?;
+            let el = self.esperar_elemento("S1", |el| {
+                el.contains("<iq") && atributo(el, "id").as_deref() == Some(id.as_str())
+            })?;
+            if atributo(&el, "type").as_deref() == Some("error") {
+                return Err(ErroAgente::novo(
+                    "S1",
+                    "ERR_ASSERCAO",
+                    format!("disco de {dominio} ({ns}) recusado: {el}"),
+                ));
+            }
+            respostas.push(el);
+        }
+        Ok((respostas[0].clone(), respostas[1].clone()))
+    }
+
     /// Confirma ao servidor as primeiras `h` stanzas que a
     /// cliente RECEBEU dele (XEP-0198): é a confirmação que
     /// a retomada cobra. Confirmar além do recebido é

@@ -10,18 +10,19 @@
 //! bancada, e com a CA da bancada injetada na loja do
 //! sistema dele via `SSL_CERT_FILE`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
+use crate::dns::{DnsBancada, TabelaDns};
 use crate::driver::{
     AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog, Pedido,
     ProvaDesmontagem,
@@ -92,210 +93,6 @@ impl FonteCa {
             }
         }
     }
-}
-
-/// A tabela do DNS de bancada: os registros SRV que a
-/// rodada registra (`registrar_srv`) e os nomes que
-/// resolvem pra 127.0.0.1 em consulta A. Viva durante a
-/// instância, lida a cada consulta pelo respondedor.
-#[derive(Default)]
-struct Tabela {
-    srv: HashMap<String, Vec<(String, u16)>>,
-    a: HashSet<String>,
-}
-
-type TabelaSrv = Arc<Mutex<Tabela>>;
-
-/// O respondedor DNS mínimo da bancada (UDP 127.0.0.1:53):
-/// responde SRV da tabela, A dos nomes conhecidos e
-/// NXDOMAIN pro resto — o desenho medido na bancada de
-/// federação do próprio Burburinho.
-struct DnsBancada {
-    parar: Arc<AtomicBool>,
-    fio: Option<std::thread::JoinHandle<()>>,
-}
-
-impl DnsBancada {
-    fn iniciar(tabela: TabelaSrv) -> Result<DnsBancada, ErroDriver> {
-        let ouvinte = socket_udp_bancada()?;
-        ouvinte
-            .set_read_timeout(Some(Duration::from_millis(200)))
-            .map_err(|e| ErroDriver::Provisionamento(format!("dns de bancada: {e}")))?;
-        let parar = Arc::new(AtomicBool::new(false));
-        let parar_fio = parar.clone();
-        let fio = std::thread::spawn(move || {
-            let mut buf = [0u8; 2048];
-            while !parar_fio.load(Ordering::SeqCst) {
-                match ouvinte.recv_from(&mut buf) {
-                    Ok((n, cliente)) => {
-                        if let Some(resp) = responder_consulta(&buf[..n], &tabela) {
-                            responder_ao_cliente(cliente, &resp);
-                        }
-                    }
-                    Err(_) => {
-                        // Timeout da leitura ou erro
-                        // transitório: quem manda parar é a
-                        // bandeira.
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                }
-            }
-        });
-        Ok(DnsBancada {
-            parar,
-            fio: Some(fio),
-        })
-    }
-
-    fn parar(&mut self) {
-        self.parar.store(true, Ordering::SeqCst);
-        if let Some(fio) = self.fio.take() {
-            let _ = fio.join();
-        }
-    }
-}
-
-/// Um soquete UDP amarrado em 127.0.0.1:53 com
-/// SO_REUSEADDR — o respondedor e os soquetes de resposta
-/// dividem a porta, como no respondedor em Perl da
-/// bancada do Burburinho.
-fn socket_udp_bancada() -> Result<UdpSocket, ErroDriver> {
-    let sock = socket2::Socket::new(
-        socket2::Domain::IPV4,
-        socket2::Type::DGRAM,
-        Some(socket2::Protocol::UDP),
-    )
-    .map_err(|e| ErroDriver::Provisionamento(format!("dns de bancada: {e}")))?;
-    sock.set_reuse_address(true)
-        .map_err(|e| ErroDriver::Provisionamento(format!("dns de bancada: {e}")))?;
-    sock.bind(
-        &"127.0.0.1:53"
-            .parse::<std::net::SocketAddr>()
-            .unwrap()
-            .into(),
-    )
-    .map_err(|e| ErroDriver::Provisionamento(format!("dns de bancada na porta 53: {e}")))?;
-    Ok(sock.into())
-}
-
-/// Devolve a resposta por um soquete CONECTADO ao
-/// cliente, amarrado na mesma 53: nesta VM o envio UDP
-/// sem conexão é barrado (EPERM medido), e o conectado
-/// passa — fato medido pela bancada de federação do
-/// Burburinho e registrado em `docs/burburinho.md`.
-fn responder_ao_cliente(cliente: std::net::SocketAddr, resp: &[u8]) {
-    let Ok(sock) = socket2::Socket::new(
-        socket2::Domain::IPV4,
-        socket2::Type::DGRAM,
-        Some(socket2::Protocol::UDP),
-    ) else {
-        return;
-    };
-    if sock.set_reuse_address(true).is_err() {
-        return;
-    }
-    if sock
-        .bind(
-            &"127.0.0.1:53"
-                .parse::<std::net::SocketAddr>()
-                .unwrap()
-                .into(),
-        )
-        .is_err()
-    {
-        return;
-    }
-    if sock.connect(&cliente.into()).is_err() {
-        return;
-    }
-    let _ = sock.send(resp);
-}
-
-/// Monta a resposta de uma consulta a partir da tabela:
-/// SRV registrado responde com os alvos; SRV de domínio
-/// da bancada sem aquele sabor responde vazio (NOERROR);
-/// A de nome conhecido responde 127.0.0.1; AAAA de nome
-/// conhecido responde vazio (sem IPv6 na bancada); nome
-/// desconhecido é NXDOMAIN.
-fn responder_consulta(pacote: &[u8], tabela: &TabelaSrv) -> Option<Vec<u8>> {
-    if pacote.len() < 12 {
-        return None;
-    }
-    let mut pos = 12;
-    let mut rotulos: Vec<String> = Vec::new();
-    loop {
-        let n = *pacote.get(pos)? as usize;
-        pos += 1;
-        if n == 0 {
-            break;
-        }
-        if n & 0xC0 != 0 {
-            return None;
-        }
-        let fim = pos.checked_add(n)?;
-        rotulos.push(std::str::from_utf8(pacote.get(pos..fim)?).ok()?.to_string());
-        pos = fim;
-    }
-    let qtype = u16::from_be_bytes([*pacote.get(pos)?, *pacote.get(pos + 1)?]);
-    let qclass = u16::from_be_bytes([*pacote.get(pos + 2)?, *pacote.get(pos + 3)?]);
-    let pergunta = pacote.get(12..pos + 4)?;
-    let nome = rotulos.join(".").to_lowercase();
-
-    let tabela = tabela.lock().unwrap();
-    let conhecido = tabela.a.contains(&nome)
-        || tabela.srv.contains_key(&nome)
-        || tabela.srv.keys().any(|k| k.ends_with(&format!(".{nome}")));
-    let mut rcode: u16 = 0;
-    let mut respostas: Vec<(u16, Vec<u8>)> = Vec::new();
-    match qtype {
-        33 => {
-            if let Some(alvos) = tabela.srv.get(&nome) {
-                for (alvo, porta) in alvos {
-                    let mut rdata = Vec::new();
-                    rdata.extend_from_slice(&0u16.to_be_bytes());
-                    rdata.extend_from_slice(&5u16.to_be_bytes());
-                    rdata.extend_from_slice(&porta.to_be_bytes());
-                    for rotulo in alvo.split('.') {
-                        rdata.push(rotulo.len() as u8);
-                        rdata.extend_from_slice(rotulo.as_bytes());
-                    }
-                    rdata.push(0);
-                    respostas.push((33, rdata));
-                }
-            } else if !conhecido {
-                rcode = 3;
-            }
-        }
-        1 => {
-            if tabela.a.contains(&nome) {
-                respostas.push((1, vec![127, 0, 0, 1]));
-            } else if !conhecido {
-                rcode = 3;
-            }
-        }
-        _ => {
-            if !conhecido {
-                rcode = 3;
-            }
-        }
-    }
-
-    let mut out = Vec::with_capacity(512);
-    out.extend_from_slice(&pacote[0..2]);
-    out.extend_from_slice(&(0x8180u16 | rcode).to_be_bytes());
-    out.extend_from_slice(&1u16.to_be_bytes());
-    out.extend_from_slice(&(respostas.len() as u16).to_be_bytes());
-    out.extend_from_slice(&[0, 0, 0, 0]);
-    out.extend_from_slice(pergunta);
-    for (tipo, rdata) in &respostas {
-        out.extend_from_slice(&[0xC0, 0x0C]);
-        out.extend_from_slice(&tipo.to_be_bytes());
-        out.extend_from_slice(&qclass.to_be_bytes());
-        out.extend_from_slice(&60u32.to_be_bytes());
-        out.extend_from_slice(&(rdata.len() as u16).to_be_bytes());
-        out.extend_from_slice(rdata);
-    }
-    Some(out)
 }
 
 /// O artefato sob teste: o binário construído de um
@@ -470,7 +267,10 @@ struct Instancia {
     senha_servico: String,
     contas: HashSet<String>,
     processo: Child,
-    dns: DnsBancada,
+    /// O respondedor DNS próprio da instância — ausente
+    /// quando a rodada dona da tabela compartilhada
+    /// (#11) é quem responde.
+    dns: Option<DnsBancada>,
 }
 
 enum Estado {
@@ -484,7 +284,11 @@ pub struct BurburinhoDriver {
     estado: Estado,
     caps: Capacidades,
     logs_guardados: Vec<LinhaLog>,
-    tabela: TabelaSrv,
+    tabela: TabelaDns,
+    /// Verdadeiro quando a tabela é da rodada (#11) e o
+    /// respondedor é dela: a instância registra os
+    /// próprios SRV na tabela, mas não sobe respondedor.
+    dns_externo: bool,
     artefato: Option<Artefato>,
 }
 
@@ -498,7 +302,8 @@ impl BurburinhoDriver {
             estado: Estado::NaoProvisionada,
             caps: Capacidades::default(),
             logs_guardados: Vec::new(),
-            tabela: Arc::new(Mutex::new(Tabela::default())),
+            tabela: TabelaDns::nova(),
+            dns_externo: false,
             artefato: None,
         }
     }
@@ -511,7 +316,23 @@ impl BurburinhoDriver {
             estado: Estado::NaoProvisionada,
             caps: Capacidades::default(),
             logs_guardados: Vec::new(),
-            tabela: Arc::new(Mutex::new(Tabela::default())),
+            tabela: TabelaDns::nova(),
+            dns_externo: false,
+            artefato: None,
+        }
+    }
+
+    /// Driver da federação SUT×SUT (#11): CA da `Rede`
+    /// da rodada e tabela DNS compartilhada dela — a
+    /// rodada é a dona do respondedor.
+    pub fn da_rede_com_dns(rede: &Arc<Rede>, tabela: TabelaDns) -> BurburinhoDriver {
+        BurburinhoDriver {
+            fonte: FonteCa::DaRede(rede.clone()),
+            estado: Estado::NaoProvisionada,
+            caps: Capacidades::default(),
+            logs_guardados: Vec::new(),
+            tabela,
+            dns_externo: true,
             artefato: None,
         }
     }
@@ -545,17 +366,8 @@ impl BurburinhoDriver {
         porta_starttls: u16,
         porta_direta: u16,
     ) {
-        let mut t = self.tabela.lock().unwrap();
-        t.srv.insert(
-            format!("_xmpp-server._tcp.{dominio_remoto}"),
-            vec![(alvo.to_string(), porta_starttls)],
-        );
-        t.srv.insert(
-            format!("_xmpps-server._tcp.{dominio_remoto}"),
-            vec![(alvo.to_string(), porta_direta)],
-        );
-        t.a.insert(dominio_remoto.to_string());
-        t.a.insert(alvo.to_string());
+        self.tabela
+            .registrar_srv(dominio_remoto, alvo, porta_starttls, Some(porta_direta));
     }
 }
 
@@ -730,7 +542,9 @@ impl Driver for BurburinhoDriver {
             let _ = inst.processo.kill();
         }
         let _ = inst.processo.wait();
-        inst.dns.parar();
+        if let Some(d) = &mut inst.dns {
+            d.parar();
+        }
         let processo_ausente = !Path::new(&format!("/proc/{pid}")).exists();
         let portas = [
             inst.enderecos.c2s_starttls,
@@ -871,13 +685,21 @@ impl BurburinhoDriver {
             .map_err(|e| ErroDriver::Provisionamento(format!("resolv.conf: {e}")))?;
 
         // O domínio da instância resolve pra bancada desde
-        // o nascimento (o A dele mesmo); os remotos entram
-        // por registrar_srv.
-        {
-            let mut t = self.tabela.lock().unwrap();
-            t.a.insert(pedido.dominio.clone());
-        }
-        let mut dns = DnsBancada::iniciar(self.tabela.clone())?;
+        // o nascimento (o A dele mesmo) e é encontrável
+        // pela via: o próprio SRV entra na tabela ativa —
+        // é assim que o outro SUT o acha na federação do
+        // #11. Os remotos entram por registrar_srv.
+        self.tabela.registrar_a(&pedido.dominio);
+        self.tabela
+            .registrar_srv(&pedido.dominio, &pedido.dominio, p_s2s, Some(p_s2s_tls));
+        // O respondedor é da instância, salvo quando a
+        // tabela é compartilhada da rodada (#11): lá quem
+        // responde é o respondedor único dela.
+        let mut dns: Option<DnsBancada> = if self.dns_externo {
+            None
+        } else {
+            Some(DnsBancada::iniciar(&self.tabela)?)
+        };
 
         let log_path = dir.join("burburinho.log");
         let log_file = fs::File::create(&log_path)
@@ -906,7 +728,9 @@ impl BurburinhoDriver {
         let mut processo = match processo {
             Ok(p) => p,
             Err(e) => {
-                dns.parar();
+                if let Some(d) = &mut dns {
+                    d.parar();
+                }
                 return Err(ErroDriver::Provisionamento(format!(
                     "subir o processo: {e}"
                 )));
@@ -921,7 +745,9 @@ impl BurburinhoDriver {
                     break;
                 }
                 if let Ok(Some(status)) = processo.try_wait() {
-                    dns.parar();
+                    if let Some(d) = &mut dns {
+                        d.parar();
+                    }
                     return Err(ErroDriver::PortaNaoAbriu(format!(
                         "processo saiu {status} antes da porta {p}; log: {}",
                         rabo_do_log(&log_path)
@@ -929,7 +755,9 @@ impl BurburinhoDriver {
                 }
                 if Instant::now() > limite {
                     let _ = processo.kill();
-                    dns.parar();
+                    if let Some(d) = &mut dns {
+                        d.parar();
+                    }
                     return Err(ErroDriver::PortaNaoAbriu(format!(
                         "porta {p} não abriu; log: {}",
                         rabo_do_log(&log_path)
@@ -952,7 +780,9 @@ impl BurburinhoDriver {
             &senha_servico,
         ) {
             let _ = processo.kill();
-            dns.parar();
+            if let Some(d) = &mut dns {
+                d.parar();
+            }
             return Err(match e {
                 ErroDriver::Conta(m) => ErroDriver::Provisionamento(m),
                 outro => outro,

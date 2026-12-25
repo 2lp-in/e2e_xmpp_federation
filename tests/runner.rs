@@ -240,10 +240,7 @@ fn roteiro_para_na_primeira_falha() {
     r.passo("C2", Via::C2s, |_| Err("quebrou".to_string()));
     assert!(r.parou());
     r.passo("C3", Via::C2s, |_| Ok("não devia rodar".to_string()));
-    assert!(matches!(
-        r.celulas[2].resultado,
-        Resultado::NaoExecutado
-    ));
+    assert!(matches!(r.celulas[2].resultado, Resultado::NaoExecutado));
 }
 
 #[test]
@@ -255,11 +252,7 @@ fn pacote_mostra_o_detalhe_da_falha_no_bloco_da_trilha() {
         trilhas: vec![TrilhaResultado {
             nome: "manual".to_string(),
             sut: "manual".to_string(),
-            celulas: vec![Celula::falha(
-                "C1",
-                Via::C2s,
-                "detalhe-visivel-no-placar",
-            )],
+            celulas: vec![Celula::falha("C1", Via::C2s, "detalhe-visivel-no-placar")],
             logs: Vec::new(),
             disco: None,
             desmontagem: None,
@@ -270,10 +263,7 @@ fn pacote_mostra_o_detalhe_da_falha_no_bloco_da_trilha() {
     let pacote = escrever_pacote(&rodada, &base, "2026-12-25", "teste10d", "runner")
         .expect("escreve pacote");
     let placar = std::fs::read_to_string(pacote.join("placar.md")).expect("placar");
-    assert!(
-        placar.contains("— detalhe-visivel-no-placar"),
-        "{placar}"
-    );
+    assert!(placar.contains("— detalhe-visivel-no-placar"), "{placar}");
 }
 
 #[test]
