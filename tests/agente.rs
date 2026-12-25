@@ -420,6 +420,12 @@ fn erro_se_descreve_com_codigo_e_passo_e_agente_com_jid() {
     let texto = format!("{e}");
     assert!(texto.contains("ERR_SASL"), "{texto}");
     assert!(texto.contains("C1"), "{texto}");
+    assert_eq!(e.passo(), "C1");
+    assert!(
+        e.evidencia().contains("SASL"),
+        "evidência: {}",
+        e.evidencia()
+    );
     let (alice, _bob) = par_assinado(&b);
     let dbg = format!("{alice:?}");
     assert!(dbg.contains("alice@alfa.test/celular"), "{dbg}");
