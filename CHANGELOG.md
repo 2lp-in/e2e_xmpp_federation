@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Agente validador c2s (ticket #3): o cliente XMPP cru do
+  estágio P em `src/agente/` — leitor de XML próprio,
+  SCRAM-SHA-256, STARTTLS e Direct TLS contra a CA da
+  bancada, coreografia C1–C8 com erros nomeados por passo,
+  MAM, carbons e SM (XEP-0198) com retomada; servidor falso
+  roteirizado em processo pros testes.
 - Contrato de driver (ticket #5): a trait `Driver` da SPEC-001
   em `src/driver.rs` (tipos, oito erros nomeados, máquina de
   estados), o `DriverFalso` de referência em memória
