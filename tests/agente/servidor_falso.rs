@@ -54,6 +54,11 @@ struct Sessao {
 struct FluxoSm {
     dono_full: String,
     fila: Vec<String>,
+    /// Quantas stanzas do começo do stream já foram
+    /// confirmadas e drenadas: os `h` que o cliente declara
+    /// (no <a> e no <resume>) são contagens absolutas, e a
+    /// fila guarda só o rabo não-confirmado.
+    base: usize,
 }
 
 struct Estado {
@@ -101,6 +106,17 @@ fn attr(xml: &str, nome: &str) -> Option<String> {
     Some(resto[..f].to_string())
 }
 
+/// O texto entre o primeiro '>' e o próximo '<' — o conteúdo
+/// de elementos com atributos (auth, response, success).
+fn texto_elemento(xml: &str) -> String {
+    let Some(i) = xml.find('>') else {
+        return String::new();
+    };
+    let resto = &xml[i + 1..];
+    let f = resto.find('<').unwrap_or(resto.len());
+    resto[..f].trim().to_string()
+}
+
 fn corpo_tag(xml: &str, tag: &str) -> Option<String> {
     let abre = format!("<{tag}>");
     let fecha = format!("</{tag}>");
@@ -129,24 +145,28 @@ mod certs {
         let ca_der = ca_cert.der().to_vec();
 
         let folha_key = rcgen::KeyPair::generate().expect("chave da folha");
-        let mut params = rcgen::CertificateParams::new(vec![dominio.to_string()])
-            .expect("params folha");
+        let mut params =
+            rcgen::CertificateParams::new(vec![dominio.to_string()]).expect("params folha");
         params
             .extended_key_usages
             .push(rcgen::ExtendedKeyUsagePurpose::ServerAuth);
         let folha = params
             .signed_by(&folha_key, &ca_cert, &ca_key)
             .expect("folha assinada");
-        let config = rustls::ServerConfig::builder()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![
-                    CertificateDer::from(folha.der().to_vec()),
-                    CertificateDer::from(ca_der.clone()),
-                ],
-                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(folha_key.serialize_der())),
-            )
-            .expect("config do servidor");
+        let config = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .expect("versões TLS do servidor")
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![
+                CertificateDer::from(folha.der().to_vec()),
+                CertificateDer::from(ca_der.clone()),
+            ],
+            PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(folha_key.serialize_der())),
+        )
+        .expect("config do servidor");
         BancadaCerts {
             ca_der,
             config: std::sync::Arc::new(config),
@@ -198,12 +218,10 @@ impl Bancada {
             let est = Arc::clone(&estado);
             let cfg = Arc::clone(&certs.config);
             std::thread::spawn(move || {
-                for conn in listener.incoming() {
-                    if let Ok(sock) = conn {
-                        let est2 = Arc::clone(&est);
-                        let cfg2 = Arc::clone(&cfg);
-                        std::thread::spawn(move || atender(sock, direta, est2, cfg2));
-                    }
+                for sock in listener.incoming().flatten() {
+                    let est2 = Arc::clone(&est);
+                    let cfg2 = Arc::clone(&cfg);
+                    std::thread::spawn(move || atender(sock, direta, est2, cfg2));
                 }
             });
         }
@@ -259,12 +277,15 @@ fn atender(
     estado: Arc<Mutex<Estado>>,
     config: Arc<rustls::ServerConfig>,
 ) {
-    let _ = sock.set_read_timeout(Some(Duration::from_millis(30)));
+    // Prazo folgado pras fases lock-step e pro handshake (o
+    // complete_io do rustls trata timeout curto como erro
+    // fatal); o laço de sessão baixa pra 30ms ao dividir.
+    let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = sock.set_nodelay(true);
     let dominio = estado.lock().unwrap().dominio.clone();
 
     // Fase 1: stream em claro (só no modo STARTTLS) e subida TLS.
-    let mut leitor: LeitorXml<Box<dyn Read + Send>>;
+    let leitor: LeitorXml<Box<dyn Read + Send>>;
     let mut escritor: Box<dyn Write + Send>;
     let sock = sock;
     if direta {
@@ -276,6 +297,7 @@ fn atender(
         if tls.conn.complete_io(&mut tls.sock).is_err() {
             return;
         }
+        let _ = tls.sock.set_read_timeout(Some(Duration::from_millis(30)));
         let (r, w) = dividir_tls(tls);
         leitor = LeitorXml::new(r);
         escritor = w;
@@ -306,6 +328,7 @@ fn atender(
         if tls.conn.complete_io(&mut tls.sock).is_err() {
             return;
         }
+        let _ = tls.sock.set_read_timeout(Some(Duration::from_millis(30)));
         let (r, w2) = dividir_tls(tls);
         leitor = LeitorXml::new(r);
         escritor = w2;
@@ -325,8 +348,10 @@ fn atender(
     empurra(
         &mut lado,
         &mut escritor,
-        format!("<stream:stream from='{dominio}' id='srv2' version='1.0' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'>\
-                 <stream:features><mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><mechanism>SCRAM-SHA-256</mechanism></mechanisms></stream:features>"),
+        format!(
+            "<stream:stream from='{dominio}' id='srv2' version='1.0' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'>\
+                 <stream:features><mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><mechanism>SCRAM-SHA-256</mechanism></mechanisms></stream:features>"
+        ),
     );
     let auth_el = match proximo_util(&mut lado.leitor) {
         Some(el) => el,
@@ -335,9 +360,7 @@ fn atender(
     if !auth_el.contains("<auth") {
         return;
     }
-    let inicial = B64
-        .decode(corpo_tag(&auth_el, "auth").unwrap_or_default())
-        .unwrap_or_default();
+    let inicial = B64.decode(texto_elemento(&auth_el)).unwrap_or_default();
     let inicial = String::from_utf8_lossy(&inicial).to_string();
     // n,,n=<usuario>,r=<nonce-cliente>
     let cliente_first_bare = inicial.trim_start_matches("n,,").to_string();
@@ -376,12 +399,13 @@ fn atender(
         Some(el) => el,
         None => return,
     };
-    let resp = B64
-        .decode(corpo_tag(&resp_el, "response").unwrap_or_default())
-        .unwrap_or_default();
+    let resp = B64.decode(texto_elemento(&resp_el)).unwrap_or_default();
     let resp = String::from_utf8_lossy(&resp).to_string();
     // c=biws,r=<nonce>,p=<prova>
-    let prova_b64 = resp.split(',').find_map(|p| p.strip_prefix("p=")).unwrap_or("");
+    let prova_b64 = resp
+        .split(',')
+        .find_map(|p| p.strip_prefix("p="))
+        .unwrap_or("");
     let sem_prova = resp
         .rsplit_once(",p=")
         .map(|(a, _)| a.to_string())
@@ -420,7 +444,10 @@ fn atender(
     empurra(
         &mut lado,
         &mut escritor,
-        format!("<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>v={assinatura_srv}</success>"),
+        format!(
+            "<success xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{}</success>",
+            B64.encode(format!("v={assinatura_srv}"))
+        ),
     );
 
     // Fase 3: restart — bind ou resume.
@@ -437,7 +464,7 @@ fn atender(
                <sm xmlns='urn:xmpp:sm:3'/></stream:features>",
     );
 
-    let mut full: Option<String> = None;
+    let full: Option<String>;
     let mut sm_id: Option<String> = None;
     // Laço de estabelecimento: pode vir resume ou bind.
     loop {
@@ -453,7 +480,11 @@ fn atender(
             match fluxo {
                 Some(f) if !sabotado => {
                     let full_r = f.dono_full.clone();
-                    let reenviar: Vec<String> = f.fila.iter().skip(h).cloned().collect();
+                    // h absoluto menos o que já foi drenado
+                    // por <a>: o que falta reenviar é o rabo
+                    // além das confirmadas declaradas agora.
+                    let pular = h.saturating_sub(f.base);
+                    let reenviar: Vec<String> = f.fila.iter().skip(pular).cloned().collect();
                     {
                         let mut est = estado.lock().unwrap();
                         est.sessoes.insert(
@@ -473,6 +504,7 @@ fn atender(
                             FluxoSm {
                                 dono_full: full_r.clone(),
                                 fila: reenviar.clone(),
+                                base: h,
                             },
                         );
                     }
@@ -505,7 +537,9 @@ fn atender(
                 empurra(
                     &mut lado,
                     &mut escritor,
-                    format!("<iq type='error' id='{id}'><error type='cancel'><conflict xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"),
+                    format!(
+                        "<iq type='error' id='{id}'><error type='cancel'><conflict xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+                    ),
                 );
                 return;
             }
@@ -527,7 +561,9 @@ fn atender(
             empurra(
                 &mut lado,
                 &mut escritor,
-                format!("<iq type='result' id='{id}'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>{f}</jid></bind></iq>"),
+                format!(
+                    "<iq type='result' id='{id}'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><jid>{f}</jid></bind></iq>"
+                ),
             );
             full = Some(f);
             break;
@@ -564,8 +600,10 @@ fn atender(
             if let Some(id) = &sm_id {
                 let mut est = estado.lock().unwrap();
                 if let Some(f) = est.sm.get_mut(id) {
-                    let n = h.min(f.fila.len());
+                    // h é absoluto; a fila só tem o rabo.
+                    let n = h.saturating_sub(f.base).min(f.fila.len());
                     f.fila.drain(..n);
+                    f.base = h;
                 }
             }
             continue;
@@ -574,12 +612,17 @@ fn atender(
             let id = {
                 let mut est = estado.lock().unwrap();
                 est.seq_sm += 1;
-                let id = format!("sm-{}-{}", est.seq_sm, full.rsplit('/').next().unwrap_or("r"));
+                let id = format!(
+                    "sm-{}-{}",
+                    est.seq_sm,
+                    full.rsplit('/').next().unwrap_or("r")
+                );
                 est.sm.insert(
                     id.clone(),
                     FluxoSm {
                         dono_full: full.clone(),
                         fila: Vec::new(),
+                        base: 0,
                     },
                 );
                 if let Some(s) = est.sessoes.get_mut(&full) {
@@ -604,11 +647,7 @@ fn atender(
     // pra quem assinava, se tinha anunciado.
     let anunciou = {
         let mut est = estado.lock().unwrap();
-        let a = est
-            .sessoes
-            .get(&full)
-            .map(|s| s.anunciou)
-            .unwrap_or(false);
+        let a = est.sessoes.get(&full).map(|s| s.anunciou).unwrap_or(false);
         est.sessoes.remove(&full);
         a
     };
@@ -696,12 +735,7 @@ fn sub_roster(estado: &Estado, de: &str, sobre: &str) -> String {
         .unwrap_or_else(|| "none".to_string())
 }
 
-fn difundir_presenca(
-    estado: &Arc<Mutex<Estado>>,
-    bare: &str,
-    full: &str,
-    tipo: Option<&str>,
-) {
+fn difundir_presenca(estado: &Arc<Mutex<Estado>>, bare: &str, full: &str, tipo: Option<&str>) {
     let alvos: Vec<String> = {
         let est = estado.lock().unwrap();
         let mut v = Vec::new();
@@ -741,9 +775,7 @@ fn tratar_stanza(
                     .get(bare)
                     .map(|m| {
                         m.iter()
-                            .map(|(j, s)| {
-                                format!("<item jid='{j}' subscription='{s}'/>")
-                            })
+                            .map(|(j, s)| format!("<item jid='{j}' subscription='{s}'/>"))
                             .collect()
                     })
                     .unwrap_or_default()
@@ -751,7 +783,9 @@ fn tratar_stanza(
             empurra(
                 lado,
                 escritor,
-                format!("<iq type='result' id='{id}'><query xmlns='jabber:iq:roster'>{itens}</query></iq>"),
+                format!(
+                    "<iq type='result' id='{id}'><query xmlns='jabber:iq:roster'>{itens}</query></iq>"
+                ),
             );
             return;
         }
@@ -766,17 +800,19 @@ fn tratar_stanza(
                         .entry(alvo_bare.clone())
                         .or_insert_with(|| "none".to_string());
                 }
-                empurra(
-                    lado,
-                    escritor,
-                    format!("<iq type='result' id='{id}'/>"),
-                );
+                empurra(lado, escritor, format!("<iq type='result' id='{id}'/>"));
                 // Push pra todas as sessões do dono.
-                let push = format!(
-                    "<iq type='set' id='push-{id}'><query xmlns='jabber:iq:roster'><item jid='{alvo_bare}' subscription='{}'/></query></iq>",
-                    sub_roster(&estado.lock().unwrap(), bare, &alvo_bare)
-                );
-                for s in sessoes_de(&estado.lock().unwrap(), bare) {
+                let (push, donos) = {
+                    let est = estado.lock().unwrap();
+                    (
+                        format!(
+                            "<iq type='set' id='push-{id}'><query xmlns='jabber:iq:roster'><item jid='{alvo_bare}' subscription='{}'/></query></iq>",
+                            sub_roster(&est, bare, &alvo_bare)
+                        ),
+                        sessoes_de(&est, bare),
+                    )
+                };
+                for s in donos {
                     enviar(estado, &s, push.clone());
                 }
             }
@@ -793,7 +829,12 @@ fn tratar_stanza(
             return;
         }
         if el.contains("urn:xmpp:mam:2") {
-            let com = corpo_tag(el, "value")
+            // O campo `with` do formulário — não o primeiro
+            // <value> qualquer (o FORM_TYPE vem antes).
+            let com = el
+                .split("var='with'")
+                .nth(1)
+                .and_then(|resto| corpo_tag(resto, "value"))
                 .or_else(|| attr(el, "with"))
                 .unwrap_or_default();
             let resultados: Vec<(String, String, String)> = {
@@ -817,13 +858,15 @@ fn tratar_stanza(
                 );
                 empurra(lado, escritor, stanza);
             }
-            let sabotado =
-                estado.lock().unwrap().sabotagem == Some(Sabotagem::MamSemFin);
+            let sabotado = estado.lock().unwrap().sabotagem == Some(Sabotagem::MamSemFin);
             if !sabotado {
                 empurra(
                     lado,
                     escritor,
-                    format!("<iq type='result' id='{id}'><fin xmlns='urn:xmpp:mam:2'><set xmlns='http://jabber.org/protocol/rsm'><count>{}</count></set></fin></iq>", resultados.len()),
+                    format!(
+                        "<iq type='result' id='{id}'><fin xmlns='urn:xmpp:mam:2'><set xmlns='http://jabber.org/protocol/rsm'><count>{}</count></set></fin></iq>",
+                        resultados.len()
+                    ),
                 );
             }
             return;
@@ -832,7 +875,9 @@ fn tratar_stanza(
         empurra(
             lado,
             escritor,
-            format!("<iq type='error' id='{id}'><error type='cancel'><feature-not-implemented xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"),
+            format!(
+                "<iq type='error' id='{id}'><error type='cancel'><feature-not-implemented xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+            ),
         );
         return;
     }
@@ -844,7 +889,8 @@ fn tratar_stanza(
             Some("subscribe") => {
                 if let Some(para) = attr(el, "to") {
                     let alvo = para.split('/').next().unwrap_or(&para).to_string();
-                    for s in sessoes_de(&estado.lock().unwrap(), &alvo) {
+                    let alvos = sessoes_de(&estado.lock().unwrap(), &alvo);
+                    for s in alvos {
                         enviar(
                             estado,
                             &s,
@@ -894,7 +940,8 @@ fn tratar_stanza(
                             .unwrap()
                             .insert(alvo.clone(), novo_aprov.to_string());
                     }
-                    for s in sessoes_de(&estado.lock().unwrap(), &alvo) {
+                    let alvos = sessoes_de(&estado.lock().unwrap(), &alvo);
+                    for s in alvos {
                         enviar(
                             estado,
                             &s,
@@ -988,7 +1035,10 @@ fn tratar_stanza(
         let destinos = sessoes_de(&estado.lock().unwrap(), &para_bare);
         if destinos.is_empty() {
             let mut est = estado.lock().unwrap();
-            est.offline.entry(para_bare.clone()).or_default().push(stanza);
+            est.offline
+                .entry(para_bare.clone())
+                .or_default()
+                .push(stanza);
         } else {
             for alvo in &destinos {
                 entregar(estado, alvo, stanza.clone(), lado, escritor);
@@ -999,9 +1049,7 @@ fn tratar_stanza(
                 let com_carbons: Vec<String> = est
                     .sessoes
                     .values()
-                    .filter(|s| {
-                        s.bare == para_bare && s.carbons && !destinos.contains(&s.full)
-                    })
+                    .filter(|s| s.bare == para_bare && s.carbons)
                     .map(|s| s.full.clone())
                     .collect();
                 drop(est);
@@ -1013,7 +1061,6 @@ fn tratar_stanza(
                 }
             }
         }
-        return;
     }
 }
 

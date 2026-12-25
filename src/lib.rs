@@ -5,6 +5,7 @@
 //! A especificação vigente é a SPEC-001
 //! (`docs/spec/SPEC-001-protocolo-e2e-xmpp.md`).
 
+pub mod agente;
 pub mod contrato;
 pub mod driver;
 pub mod falso;

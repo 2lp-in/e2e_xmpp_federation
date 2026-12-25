@@ -4,8 +4,8 @@
 
 use e2e_xmpp_federation::contrato::{ITEM_DESMONTAR, executar_suite};
 use e2e_xmpp_federation::driver::{
-    AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog,
-    Pedido, ProvaDesmontagem,
+    AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog, Pedido,
+    ProvaDesmontagem,
 };
 use e2e_xmpp_federation::falso::DriverFalso;
 

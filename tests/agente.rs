@@ -22,7 +22,14 @@ fn bancada(sabotagem: Option<Sabotagem>) -> Bancada {
     )
 }
 
-fn cfg(b: &Bancada, porta: u16, usuario: &str, senha: &str, recurso: &str, sm: bool) -> ConfigConexao {
+fn cfg(
+    b: &Bancada,
+    porta: u16,
+    usuario: &str,
+    senha: &str,
+    recurso: &str,
+    sm: bool,
+) -> ConfigConexao {
     ConfigConexao {
         host: "127.0.0.1".to_string(),
         porta,
@@ -38,18 +45,25 @@ fn cfg(b: &Bancada, porta: u16, usuario: &str, senha: &str, recurso: &str, sm: b
 
 /// Alice e Bob entram, se assinam mutuamente e anunciam presença.
 fn par_assinado(b: &Bancada) -> (Agente, Agente) {
-    let mut alice = Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "alice", SENHA_A, "celular", true))
-        .expect("login alice");
-    let mut bob = Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true))
-        .expect("login bob");
-    alice.adicionar_roster("bob@alfa.test").expect("roster alice");
+    let mut alice =
+        Agente::conectar_starttls(&cfg(b, b.porta_starttls, "alice", SENHA_A, "celular", true))
+            .expect("login alice");
+    let mut bob =
+        Agente::conectar_starttls(&cfg(b, b.porta_starttls, "bob", SENHA_B, "celular", true))
+            .expect("login bob");
+    alice
+        .adicionar_roster("bob@alfa.test")
+        .expect("roster alice");
     bob.esperar_assinatura_de("alice@alfa.test")
         .expect("bob vê subscribe");
-    bob.aprovar_assinatura("alice@alfa.test").expect("bob aprova");
+    bob.aprovar_assinatura("alice@alfa.test")
+        .expect("bob aprova");
     alice
         .esperar_assinatura_de("bob@alfa.test")
         .expect("alice vê subscribe de volta");
-    alice.aprovar_assinatura("bob@alfa.test").expect("alice aprova");
+    alice
+        .aprovar_assinatura("bob@alfa.test")
+        .expect("alice aprova");
     alice.anunciar_presenca().expect("presença alice");
     bob.anunciar_presenca().expect("presença bob");
     alice
@@ -63,24 +77,39 @@ fn par_assinado(b: &Bancada) -> (Agente, Agente) {
 #[test]
 fn c1_login_starttls_com_scram_e_bind() {
     let b = bancada(None);
-    let a = Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "alice", SENHA_A, "celular", false))
-        .expect("login");
+    let a = Agente::conectar_starttls(&cfg(
+        &b,
+        b.porta_starttls,
+        "alice",
+        SENHA_A,
+        "celular",
+        false,
+    ))
+    .expect("login");
     assert_eq!(a.jid(), "alice@alfa.test/celular");
 }
 
 #[test]
 fn c2_login_tls_direto() {
     let b = bancada(None);
-    let a = Agente::conectar_tls_direto(&cfg(&b, b.porta_direta, "alice", SENHA_A, "tablet", false))
-        .expect("login direto");
+    let a =
+        Agente::conectar_tls_direto(&cfg(&b, b.porta_direta, "alice", SENHA_A, "tablet", false))
+            .expect("login direto");
     assert_eq!(a.jid(), "alice@alfa.test/tablet");
 }
 
 #[test]
 fn senha_errada_e_recusada_no_sasl() {
     let b = bancada(None);
-    let e = Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "alice", "senha-errada", "celular", false))
-        .unwrap_err();
+    let e = Agente::conectar_starttls(&cfg(
+        &b,
+        b.porta_starttls,
+        "alice",
+        "senha-errada",
+        "celular",
+        false,
+    ))
+    .unwrap_err();
     assert_eq!(e.codigo(), "ERR_SASL");
 }
 
@@ -111,11 +140,11 @@ fn c3_a_c5_roster_presenca_mensagem_e_offline() {
     alice
         .enviar_mensagem("bob@alfa.test", "enquanto voce fora")
         .expect("alice manda offline");
-    let mut bob2 = Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true))
-        .expect("bob volta");
+    let mut bob2 =
+        Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true))
+            .expect("bob volta");
     bob2.anunciar_presenca().expect("presença bob2");
-    bob2
-        .esperar_mensagem("alice@alfa.test/celular", "enquanto voce fora")
+    bob2.esperar_mensagem("alice@alfa.test/celular", "enquanto voce fora")
         .expect("bob recebe a offline uma vez");
     let e = bob2.esperar_mensagem("alice@alfa.test/celular", "enquanto voce fora");
     assert!(e.is_err(), "a offline não pode duplicar: {e:?}");
@@ -133,8 +162,9 @@ fn c6_mam_devolve_a_conversa() {
         .esperar_mensagem("bob@alfa.test/celular", "segunda")
         .unwrap();
 
-    let mut tablet = Agente::conectar_tls_direto(&cfg(&b, b.porta_direta, "alice", SENHA_A, "tablet", false))
-        .expect("tablet entra");
+    let mut tablet =
+        Agente::conectar_tls_direto(&cfg(&b, b.porta_direta, "alice", SENHA_A, "tablet", false))
+            .expect("tablet entra");
     let arquivo = tablet
         .consultar_arquivo("bob@alfa.test")
         .expect("consulta mam");
@@ -148,8 +178,9 @@ fn c6_mam_devolve_a_conversa() {
 fn c7_carbons_espelham_pro_segundo_recurso() {
     let b = bancada(None);
     let (mut alice, mut bob) = par_assinado(&b);
-    let mut tablet = Agente::conectar_tls_direto(&cfg(&b, b.porta_direta, "alice", SENHA_A, "tablet", false))
-        .expect("tablet entra");
+    let mut tablet =
+        Agente::conectar_tls_direto(&cfg(&b, b.porta_direta, "alice", SENHA_A, "tablet", false))
+            .expect("tablet entra");
     tablet.ligar_carbons().expect("carbons ligados");
 
     bob.enviar_mensagem("alice@alfa.test/celular", "pra voce")
@@ -189,8 +220,12 @@ fn c8_queda_e_retomada_reenvia_so_a_nao_confirmada() {
     bob.confirmar_ate(1).expect("bob confirma h=1");
     let previd = bob.previd().expect("previd guardado").to_string();
     bob.derrubar_sem_adeus();
-    let mut bob2 = Agente::retomar(&cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true), &previd, 1)
-        .expect("retomada");
+    let mut bob2 = Agente::retomar(
+        &cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true),
+        &previd,
+        1,
+    )
+    .expect("retomada");
     let reenviadas = bob2.stanzas_reenviadas();
     assert_eq!(reenviadas.len(), 1, "reenviadas: {reenviadas:?}");
     assert!(reenviadas[0].contains("pendurada"));
@@ -200,8 +235,15 @@ fn c8_queda_e_retomada_reenvia_so_a_nao_confirmada() {
 #[test]
 fn sabotagem_scram_aparece_como_erro_sasl() {
     let b = bancada(Some(Sabotagem::ScramAssinaturaErrada));
-    let e = Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "alice", SENHA_A, "celular", false))
-        .unwrap_err();
+    let e = Agente::conectar_starttls(&cfg(
+        &b,
+        b.porta_starttls,
+        "alice",
+        SENHA_A,
+        "celular",
+        false,
+    ))
+    .unwrap_err();
     assert_eq!(e.codigo(), "ERR_SASL", "erro: {e}");
 }
 
@@ -209,7 +251,9 @@ fn sabotagem_scram_aparece_como_erro_sasl() {
 fn sabotagem_mam_sem_fin_aparece_no_passo_mam() {
     let b = bancada(Some(Sabotagem::MamSemFin));
     let (mut alice, mut bob) = par_assinado(&b);
-    alice.enviar_mensagem("bob@alfa.test", "arquiva isto").unwrap();
+    alice
+        .enviar_mensagem("bob@alfa.test", "arquiva isto")
+        .unwrap();
     bob.esperar_mensagem("alice@alfa.test/celular", "arquiva isto")
         .unwrap();
     let e: ErroAgente = alice.consultar_arquivo("bob@alfa.test").unwrap_err();
@@ -219,8 +263,15 @@ fn sabotagem_mam_sem_fin_aparece_no_passo_mam() {
 #[test]
 fn sabotagem_bind_aparece_no_passo_bind() {
     let b = bancada(Some(Sabotagem::BindRecusado));
-    let e = Agente::conectar_starttls(&cfg(&b, b.porta_starttls, "alice", SENHA_A, "celular", false))
-        .unwrap_err();
+    let e = Agente::conectar_starttls(&cfg(
+        &b,
+        b.porta_starttls,
+        "alice",
+        SENHA_A,
+        "celular",
+        false,
+    ))
+    .unwrap_err();
     assert_eq!(e.passo(), "C1");
     assert_eq!(e.codigo(), "ERR_BIND");
 }
@@ -231,8 +282,12 @@ fn sabotagem_retomada_aparece_no_passo_c8() {
     let (_alice, mut bob) = par_assinado(&b);
     let previd = bob.previd().expect("previd").to_string();
     bob.derrubar_sem_adeus();
-    let e = Agente::retomar(&cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true), &previd, 0)
-        .unwrap_err();
+    let e = Agente::retomar(
+        &cfg(&b, b.porta_starttls, "bob", SENHA_B, "celular", true),
+        &previd,
+        0,
+    )
+    .unwrap_err();
     assert_eq!(e.passo(), "C8");
     assert_eq!(e.codigo(), "ERR_SM");
 }
