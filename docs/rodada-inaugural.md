@@ -132,6 +132,29 @@ dois lados):
   tem que estabelecer por EXTERNAL do mesmo jeito —
   exigir `clientAuth` é o defeito do burburinho#50.
 
+## Mutação do diff (fase 7)
+
+Fatia avaliada: `src/dns.rs` + `src/rodada/federacao.rs`
+(74 mutantes, testes de cobertura `--test federacao
+--test runner --skip rodada_real`): **36 pegos, 10
+inviáveis, 28 escapados nomeados** — todos de
+famílias já conhecidas desta bancada: (a) predicados
+e fronteiras do formato de fio do respondedor DNS
+(`src/dns.rs:218,237,243,244,262,274,282`), que os
+resolvedores reais dos dois SUTs toleram; (b) o
+caminho de contingência `srv_de` (fallback pro
+`_xmpp-server`), não exercitado quando o SRV de TLS
+direto existe, e o ciclo de vida do respondedor
+(`parar`/Drop), não observado pelos testes; (c) a
+guarda de repetição do login do Burburinho em
+`conectar_burburinho` (`federacao.rs:77,80`), que só
+dispara na corrida do burburinho#65; (d) o `||` de
+`caminho_dos_logs` e o `&&` de `encerrar`
+(`federacao.rs:171,223`), cobertos pelo desenho de
+evidência com contingência. O restante do diff
+(agente, drivers, runner) segue a dívida de mutação
+já registrada pros tickets anteriores.
+
 ## Fora desta rodada, nomeado
 
 - S5, S6 e S7 contra SUT×SUT (a rodada com o peer já
