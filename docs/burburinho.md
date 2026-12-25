@@ -207,6 +207,17 @@ Defeito do SUT que a rodada achar vira ticket nomeado
 no repo `lumen/burburinho` — nunca conserto dentro
 deste ticket; defeito da bancada se corrige aqui.
 
+## Estado entregue
+
+Suíte completa verde (67/67): contrato com a guarda
+do #67, rodada c2s C1–C8 com a guarda do #68 no
+C7-chegada e o placar de tentativas do C1 à mostra
+(a corrida do #65 apareceu uma vez nesta execução:
+alice com 2 tentativas), rodada s2s nos três
+caminhos (EXTERNAL completo, EXTERNAL estilo Let's
+Encrypt, dialback). O commit sob teste fica
+registrado a cada rodada pelo driver.
+
 ## Mutação do diff (fase 7)
 
 O diff deste ticket tem 127 mutantes. A fatia de
