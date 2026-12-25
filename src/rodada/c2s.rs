@@ -134,12 +134,18 @@ pub fn prosody() -> TrilhaResultado {
         }
         let logs = r.estado.d.coletar_logs().unwrap_or_default();
         let prova = r.estado.d.desmontar();
-        return encerrar(r, "c2s:prosody", "Prosody 0.12.4-1build3 (pinado)".into(), logs, prova);
+        return encerrar(
+            r,
+            "c2s:prosody",
+            "Prosody 0.12.4-1build3 (pinado)".into(),
+            logs,
+            prova,
+        );
     }
 
     r.passo("C1", Via::C2s, |e| {
-        let alice = Agente::conectar_starttls(&e.cfg("alice", "celular", false))
-            .map_err(erro_agente)?;
+        let alice =
+            Agente::conectar_starttls(&e.cfg("alice", "celular", false)).map_err(erro_agente)?;
         let bob =
             Agente::conectar_starttls(&e.cfg("bob", "celular", false)).map_err(erro_agente)?;
         e.alice = Some(alice);
@@ -155,7 +161,9 @@ pub fn prosody() -> TrilhaResultado {
         // no Prosody.
         alice.anunciar_presenca().map_err(erro_agente)?;
         bob.anunciar_presenca().map_err(erro_agente)?;
-        alice.adicionar_roster("bob@alfa.test").map_err(erro_agente)?;
+        alice
+            .adicionar_roster("bob@alfa.test")
+            .map_err(erro_agente)?;
         bob.esperar_assinatura_de("alice@alfa.test")
             .map_err(erro_agente)?;
         bob.aprovar_assinatura("alice@alfa.test")
@@ -195,8 +203,8 @@ pub fn prosody() -> TrilhaResultado {
         alice
             .enviar_mensagem("bob@alfa.test", "guardada no prosody")
             .map_err(erro_agente)?;
-        let mut bob = Agente::conectar_starttls(&e.cfg("bob", "celular", false))
-            .map_err(erro_agente)?;
+        let mut bob =
+            Agente::conectar_starttls(&e.cfg("bob", "celular", false)).map_err(erro_agente)?;
         bob.anunciar_presenca().map_err(erro_agente)?;
         bob.esperar_mensagem("alice@alfa.test", "guardada no prosody")
             .map_err(erro_agente)?;
@@ -206,22 +214,27 @@ pub fn prosody() -> TrilhaResultado {
 
     r.passo("C6", Via::C2s, |e| {
         let bob = e.bob.as_mut().unwrap();
-        let arq = bob.consultar_arquivo("alice@alfa.test").map_err(erro_agente)?;
+        let arq = bob
+            .consultar_arquivo("alice@alfa.test")
+            .map_err(erro_agente)?;
         if arq.contagem >= 1
             && arq
                 .resultados
                 .iter()
                 .any(|x| x.contains("rodada prosody um"))
         {
-            Ok(format!("MAM responde com a conversa ({} resultados)", arq.contagem))
+            Ok(format!(
+                "MAM responde com a conversa ({} resultados)",
+                arq.contagem
+            ))
         } else {
             Err(format!("MAM sem a mensagem: {arq:?}"))
         }
     });
 
     r.passo("C7", Via::C2s, |e| {
-        let mut alice2 = Agente::conectar_starttls(&e.cfg("alice", "tablet", false))
-            .map_err(erro_agente)?;
+        let mut alice2 =
+            Agente::conectar_starttls(&e.cfg("alice", "tablet", false)).map_err(erro_agente)?;
         alice2.ligar_carbons().map_err(erro_agente)?;
         // O Prosody só carbon-copia pros recursos fora
         // da prioridade máxima.
@@ -239,8 +252,7 @@ pub fn prosody() -> TrilhaResultado {
     });
 
     r.passo("C8", Via::C2s, |e| {
-        let mut sm =
-            Agente::conectar_starttls(&e.cfg("alice", "sm", true)).map_err(erro_agente)?;
+        let mut sm = Agente::conectar_starttls(&e.cfg("alice", "sm", true)).map_err(erro_agente)?;
         let previd = sm.previd().expect("previd").to_string();
         let bob = e.bob.as_mut().unwrap();
         bob.enviar_mensagem("alice@alfa.test/sm", "sobrevive a queda")
@@ -251,8 +263,8 @@ pub fn prosody() -> TrilhaResultado {
         sm.derrubar_sem_adeus();
         // O servidor precisa notar a queda pra hibernar.
         std::thread::sleep(Duration::from_millis(600));
-        let retomada = Agente::retomar(&e.cfg("alice", "sm", true), &previd, 1)
-            .map_err(erro_agente)?;
+        let retomada =
+            Agente::retomar(&e.cfg("alice", "sm", true), &previd, 1).map_err(erro_agente)?;
         if retomada.stanzas_reenviadas().is_empty() {
             Ok("retomada com h=1: nada reenviado, como confirmado".to_string())
         } else {
@@ -280,7 +292,13 @@ pub fn prosody() -> TrilhaResultado {
     }
     let logs = r.estado.d.coletar_logs().unwrap_or_default();
     let prova = r.estado.d.desmontar();
-    encerrar(r, "c2s:prosody", "Prosody 0.12.4-1build3 (pinado)".into(), logs, prova)
+    encerrar(
+        r,
+        "c2s:prosody",
+        "Prosody 0.12.4-1build3 (pinado)".into(),
+        logs,
+        prova,
+    )
 }
 
 // ———————————————————————————————— Burburinho ————————————————————————————————
@@ -321,9 +339,7 @@ impl EstadoBurburinho {
             tentativas += 1;
             match Agente::conectar_starttls(&self.cfg(usuario, recurso, sm, segundos)) {
                 Ok(a) => return Ok((a, tentativas)),
-                Err(e)
-                    if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") =>
-                {
+                Err(e) if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") => {
                     continue;
                 }
                 Err(e) => {
@@ -341,15 +357,11 @@ impl EstadoBurburinho {
             tentativas += 1;
             match Agente::retomar(&self.cfg("alice", "sm", true, 10), previd, h) {
                 Ok(a) => return Ok((a, tentativas)),
-                Err(e)
-                    if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") =>
-                {
+                Err(e) if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") => {
                     continue;
                 }
                 Err(e) => {
-                    return Err(format!(
-                        "retomar alice/sm (tentativa {tentativas}): {e}"
-                    ));
+                    return Err(format!("retomar alice/sm (tentativa {tentativas}): {e}"));
                 }
             }
         }
@@ -402,7 +414,9 @@ pub fn burburinho() -> TrilhaResultado {
             let bob = e.bob.as_mut().unwrap();
             alice.anunciar_presenca().map_err(erro_agente)?;
             bob.anunciar_presenca().map_err(erro_agente)?;
-            alice.adicionar_roster("bob@alfa.test").map_err(erro_agente)?;
+            alice
+                .adicionar_roster("bob@alfa.test")
+                .map_err(erro_agente)?;
             bob.esperar_assinatura_de("alice@alfa.test")
                 .map_err(erro_agente)?;
             bob.aprovar_assinatura("alice@alfa.test")
@@ -474,14 +488,19 @@ pub fn burburinho() -> TrilhaResultado {
 
     r.passo("C6", Via::C2s, |e| {
         let bob = e.bob.as_mut().unwrap();
-        let arq = bob.consultar_arquivo("alice@alfa.test").map_err(erro_agente)?;
+        let arq = bob
+            .consultar_arquivo("alice@alfa.test")
+            .map_err(erro_agente)?;
         if arq.contagem >= 1
             && arq
                 .resultados
                 .iter()
                 .any(|x| x.contains("rodada burburinho um"))
         {
-            Ok(format!("MAM responde com a conversa ({} resultados)", arq.contagem))
+            Ok(format!(
+                "MAM responde com a conversa ({} resultados)",
+                arq.contagem
+            ))
         } else {
             Err(format!("MAM sem a mensagem: {arq:?}"))
         }

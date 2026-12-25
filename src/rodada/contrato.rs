@@ -85,10 +85,7 @@ pub fn executar_contrato(
         if e.primeiro.is_ok() && segundo_ok {
             Ok("provisionou; o segundo provisionar é ERR_PROVISIONAMENTO".to_string())
         } else {
-            Err(format!(
-                "primeiro={:?} segundo={segundo:?}",
-                e.primeiro
-            ))
+            Err(format!("primeiro={:?} segundo={segundo:?}", e.primeiro))
         }
     });
 
@@ -210,10 +207,10 @@ pub fn executar_contrato(
     // Desmontagem de limpeza: se o roteiro parou antes
     // do item desmontar, desmonta mesmo assim — a prova
     // vai pro resultado sem aprovar função nenhuma.
-    if estado.prova.is_none() {
-        if let Ok(prova) = estado.d.desmontar() {
-            estado.prova = Some(prova);
-        }
+    if estado.prova.is_none()
+        && let Ok(prova) = estado.d.desmontar()
+    {
+        estado.prova = Some(prova);
     }
     let logs = estado.d.coletar_logs().unwrap_or_default();
     TrilhaResultado {

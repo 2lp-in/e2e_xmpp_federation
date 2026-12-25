@@ -102,9 +102,7 @@ fn conectar_alice_burburinho(d: &BurburinhoDriver) -> Result<Agente, String> {
                 continue;
             }
             Err(e) => {
-                return Err(format!(
-                    "alice conecta (tentativa {tentativas}): {e:?}"
-                ));
+                return Err(format!("alice conecta (tentativa {tentativas}): {e:?}"));
             }
         }
     }
@@ -191,7 +189,9 @@ pub fn burburinho() -> TrilhaResultado {
             .map_err(|err| format!("envia: {err:?}"))?;
         // A alice local recebe pela c2s.
         let mut alice = conectar_alice_burburinho(&e.d)?;
-        alice.anunciar_presenca().map_err(|err| format!("{err:?}"))?;
+        alice
+            .anunciar_presenca()
+            .map_err(|err| format!("{err:?}"))?;
         alice
             .esperar_mensagem("bancada@beta.test", "federacao real no burburinho")
             .map_err(|err| format!("alice recebe da federação: {err:?}"))?;
@@ -216,7 +216,10 @@ pub fn burburinho() -> TrilhaResultado {
             ));
         }
         e.alice = Some(alice);
-        Ok("EXTERNAL nos dois sentidos; disco lido pela via (S1 embutido, célula própria abaixo)".to_string())
+        Ok(
+            "EXTERNAL nos dois sentidos; disco lido pela via (S1 embutido, célula própria abaixo)"
+                .to_string(),
+        )
     });
 
     // A célula do S1 é o mesmo fato medido dentro do
@@ -297,7 +300,10 @@ pub fn burburinho() -> TrilhaResultado {
         alice
             .esperar_mensagem("bancada@delta.test", "dialback no burburinho")
             .map_err(|err| format!("alice recebe do delta: {err:?}"))?;
-        Ok("par sem certificado confiável federa por dialback, com verificação no autoritativo".to_string())
+        Ok(
+            "par sem certificado confiável federa por dialback, com verificação no autoritativo"
+                .to_string(),
+        )
     });
 
     if let Some(a) = r.estado.alice.as_mut() {
@@ -329,11 +335,7 @@ pub fn prosody() -> TrilhaResultado {
         .and_then(|_| d.enderecos().ok())
         .and_then(|e| e.s2s_starttls)
         .unwrap_or(0);
-    let mut r = Roteiro::novo(EstadoS2sProsody {
-        d,
-        rede,
-        porta_s2s,
-    });
+    let mut r = Roteiro::novo(EstadoS2sProsody { d, rede, porta_s2s });
     if let Err(e) = setup {
         r.passo("S2", Via::S2s, move |_| Err(format!("setup: {e:?}")));
         let logs = r.estado.d.coletar_logs().unwrap_or_default();
@@ -378,7 +380,9 @@ pub fn prosody() -> TrilhaResultado {
             timeout: Duration::from_secs(10),
         })
         .map_err(|err| format!("alice conecta: {err:?}"))?;
-        alice.anunciar_presenca().map_err(|err| format!("{err:?}"))?;
+        alice
+            .anunciar_presenca()
+            .map_err(|err| format!("{err:?}"))?;
         alice
             .esperar_mensagem("bancada@beta.test", "federacao real no prosody")
             .map_err(|err| format!("alice recebe da federação: {err:?}"))?;

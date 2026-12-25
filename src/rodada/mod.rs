@@ -164,19 +164,11 @@ pub struct Rodada {
 
 impl Rodada {
     pub fn tem_falha(&self) -> bool {
-        self.parada.is_some()
-            || self
-                .trilhas
-                .iter()
-                .any(|t| t.tem_falha())
+        self.parada.is_some() || self.trilhas.iter().any(|t| t.tem_falha())
     }
 
     pub fn codigo_saida(&self) -> i32 {
-        if self.tem_falha() {
-            1
-        } else {
-            0
-        }
+        if self.tem_falha() { 1 } else { 0 }
     }
 
     pub fn trilha(&self, nome: &str) -> Option<&TrilhaResultado> {
@@ -377,21 +369,14 @@ pub fn placar_matriz(rodada: &Rodada) -> String {
     }
     s.push('\n');
     for funcao in ORDEM_FUNCOES {
-        let presente = rodada
-            .trilhas
-            .iter()
-            .any(|t| t.celula(funcao).is_some());
+        let presente = rodada.trilhas.iter().any(|t| t.celula(funcao).is_some());
         if !presente {
             continue;
         }
         s.push_str(&format!("| {funcao} |"));
         for t in &rodada.trilhas {
             match t.celula(funcao) {
-                Some(c) => s.push_str(&format!(
-                    " {} · {} |",
-                    c.via.rotulo(),
-                    c.resultado.rotulo()
-                )),
+                Some(c) => s.push_str(&format!(" {} · {} |", c.via.rotulo(), c.resultado.rotulo())),
                 None => s.push_str(" — |"),
             }
         }

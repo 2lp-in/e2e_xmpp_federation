@@ -13,7 +13,7 @@
 
 use e2e_xmpp_federation::burburinho::BurburinhoDriver;
 use e2e_xmpp_federation::contrato::executar_suite;
-use e2e_xmpp_federation::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
+use e2e_xmpp_federation::driver::{Capacidades, CenarioCertificado, Pedido};
 use e2e_xmpp_federation::rodada::{Celula, Resultado, TrilhaResultado};
 use std::sync::Mutex;
 
