@@ -1,0 +1,120 @@
+# Rodada inaugural (ticket #11) — desenho
+
+A primeira rodada de verdade do instrumento, na régua
+do runner do #10: é o aceite do conjunto (agente, peer,
+drivers, harnesses e runner), não de uma peça só. O
+placar sai em matriz, com as coreografias C1–C8 e
+S1–S7 como linhas de função inaugurais — o formato em
+que as trilhas seguintes (matriz de servidores, XEPs)
+entram.
+
+## A rodada
+
+Uma execução do binário `runner` com cinco trilhas,
+tudo descartável:
+
+- `contrato:falso` — a trilha de referência do
+  contrato, sem servidor.
+- `c2s:prosody` e `c2s:burburinho` — as trilhas do #10.
+- `s2s:federacao` — Burburinho × Prosody federando de
+  verdade (desenho abaixo).
+- `s2s:federacao-le` — o mesmo par com certificados
+  estilo Let's Encrypt (S4).
+
+O pacote da rodada fica em `docs/sessions/` com a
+data e o id da execução, e o resumo vai pro laudo do
+ticket. Divergência já ticketada (burburinho#65, #67,
+#68) entra como divergência nomeada; falha nova vira
+ticket nomeado no repo dono e para a rodada.
+
+## A lacuna de bancada: federação SUT×SUT
+
+Até aqui, toda federação medida foi SUT × peer
+roteirizado: o peer é código da casa, conhece as
+portas por dentro e dispensa DNS. Entre dois SUTs de
+verdade, cada um precisa **encontrar** o outro pelo
+mecanismo real — DNS SRV — e **confiar** no
+certificado do outro pela mesma âncora. Três peças
+fecham a lacuna, todas neste repo:
+
+1. **DNS de bancada compartilhado** (`src/dns.rs`).
+   O respondedor que hoje vive dentro do driver do
+   Burburinho (tabela SRV/A + UDP 127.0.0.1:53) vira
+   componente da bancada: a rodada cria **uma**
+   tabela e **um** respondedor; os dois drivers
+   registram nela os próprios SRV/A ao provisionar.
+   Um respondedor só por rodada — com
+   `SO_REUSEADDR`, dois respondedores na porta 53
+   dividiriam as consultas entre tabelas diferentes.
+2. **Prosody sob o mesmo teto de DNS.** O driver do
+   Prosody ganha o modo com DNS compartilhado: ao
+   provisionar, registra o próprio `_xmpp-server`
+   na tabela (sem `_xmpps-server` — o Prosody 0.12
+   não tem s2s em TLS direto) e sobe com o
+   `resolv.conf` da bancada bind-montado no namespace
+   de montagem dele, o mesmo truque do Burburinho
+   (`unshare -m` + bind + exec). Sem o modo, o driver
+   não muda em nada.
+3. **Âncora única.** Os dois drivers nascem
+   `da_rede` sobre a mesma `Rede` da rodada: os
+   certificados dos dois lados saem da mesma CA, que
+   é a loja de confiança dos dois (Prosody pelo
+   `cafile` da config, Burburinho pelo
+   `SSL_CERT_FILE`). Com `s2s_secure_auth` ligado no
+   Prosody e certificado confiável dos dois lados, a
+   via é EXTERNAL — e o caminho fica registrado a
+   partir dos logs dos dois lados, sem maquiagem
+   (régua do S2 da SPEC-001: se cair pra dialback,
+   escreve-se dialback).
+
+O Burburinho em modo compartilhado registra o
+próprio SRV na tabela ao provisionar e **não** sobe
+respondedor próprio; fora do modo, os dois drivers
+ficam exatamente como estão (a suíte e as rodadas
+existentes são a prova).
+
+## As trilhas de federação
+
+Domínios e contas da SPEC-001: Prosody é
+`alfa.test` (alice), Burburinho é `beta.test`
+(carol). Agente validador dos dois lados, cada um
+pela c2s do seu servidor.
+
+`s2s:federacao` (cenário CA de bancada):
+
+- **S1 — descoberta nos dois sentidos.** O agente de
+  um lado lê o `disco#info` e o `disco#items` do
+  domínio do outro **pela via s2s** (iq endereçado ao
+  domínio remoto, roteado pelo servidor local). Peça
+  nova do agente: `consultar_disco_dominio`, que
+  devolve os dois XML crus pra célula conferir
+  identidade e capacidades. 
+- **S2 — EXTERNAL + mensagem ida e volta.** Alice
+  escreve pra carol e a resposta volta, com o `from`
+  certo nas duas pontas; o caminho de autenticação
+  lido dos logs entra na evidência.
+- **S3 — presença cruzada.** Assinatura nos dois
+  sentidos com a régua inteira: antes do aceite, a
+  presença **não** vaza (a outra ponta espera no
+  prazo curto e não recebe); depois do aceite, a
+  presença cruza nos dois sentidos.
+
+`s2s:federacao-le` (cenário estilo Let's Encrypt nos
+dois lados):
+
+- **S4 — o mesmo que S2, com a variante
+  só-`serverAuth`.** Os dois lados apresentam a
+  folha estilo Let's Encrypt da CA da rodada; a via
+  tem que estabelecer por EXTERNAL do mesmo jeito —
+  exigir `clientAuth` é o defeito do burburinho#50.
+
+## Fora desta rodada, nomeado
+
+- S5, S6 e S7 contra SUT×SUT (a rodada com o peer já
+  os cobre contra cada SUT; entre SUTs ficam pra
+  expansão da matriz, ticket próprio).
+- ejabberd e Openfire (#7, #8), Sereno e Cochicho
+  (#12–#14): trilhas seguintes da mesma matriz.
+- A volta do S4 (só um lado em estilo LE por vez) e
+  demais combinações de certificado: expansão da
+  matriz, não rodada inaugural.
