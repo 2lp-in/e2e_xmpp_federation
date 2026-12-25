@@ -7,6 +7,7 @@
 
 pub mod c2s;
 pub mod contrato;
+pub mod federacao;
 pub mod s2s;
 
 use crate::driver::{Driver, LinhaLog, Pedido};
@@ -192,6 +193,12 @@ pub enum Trilha {
     C2sBurburinho,
     S2sProsody,
     S2sBurburinho,
+    /// A federação SUT×SUT do #11: S1/S2/S3 entre
+    /// Burburinho e Prosody.
+    Federacao,
+    /// A federação SUT×SUT com certificados estilo
+    /// Let's Encrypt: o S4 do #11.
+    FederacaoLe,
 }
 
 impl Trilha {
@@ -203,6 +210,8 @@ impl Trilha {
             Trilha::C2sBurburinho => "c2s:burburinho".to_string(),
             Trilha::S2sProsody => "s2s:prosody".to_string(),
             Trilha::S2sBurburinho => "s2s:burburinho".to_string(),
+            Trilha::Federacao => "s2s:federacao".to_string(),
+            Trilha::FederacaoLe => "s2s:federacao-le".to_string(),
         }
     }
 }
@@ -312,6 +321,8 @@ pub fn executar_rodada(trilhas: Vec<Trilha>) -> Rodada {
             Trilha::C2sBurburinho => c2s::burburinho(),
             Trilha::S2sProsody => s2s::prosody(),
             Trilha::S2sBurburinho => s2s::burburinho(),
+            Trilha::Federacao => federacao::completa(),
+            Trilha::FederacaoLe => federacao::le(),
         };
         if let Some(funcao) = resultado.primeira_falha() {
             parada = Some((resultado.nome.clone(), funcao));

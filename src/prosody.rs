@@ -22,6 +22,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use crate::agente::conexao::{self, Conexao};
 use crate::agente::scram::ScramCliente;
 use crate::agente::stanza::EventoXml;
+use crate::dns::TabelaDns;
 use crate::driver::{
     AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog, Pedido,
     ProvaDesmontagem,
@@ -107,6 +108,18 @@ pub struct ProsodyDriver {
     estado: Estado,
     caps: Capacidades,
     logs_guardados: Vec<LinhaLog>,
+    /// O modo DNS da federação SUT×SUT (#11): a tabela
+    /// compartilhada da rodada (onde a instância
+    /// registra o próprio SRV) e o domínio remoto que
+    /// ela precisa encontrar.
+    dns: Option<ModoDns>,
+}
+
+/// O que o modo DNS carrega: a tabela da rodada e o
+/// domínio do outro SUT.
+struct ModoDns {
+    tabela: TabelaDns,
+    remoto: String,
 }
 
 impl ProsodyDriver {
@@ -119,6 +132,7 @@ impl ProsodyDriver {
             estado: Estado::NaoProvisionada,
             caps: Capacidades::default(),
             logs_guardados: Vec::new(),
+            dns: None,
         }
     }
 
@@ -130,6 +144,25 @@ impl ProsodyDriver {
             estado: Estado::NaoProvisionada,
             caps: Capacidades::default(),
             logs_guardados: Vec::new(),
+            dns: None,
+        }
+    }
+
+    /// Driver da federação SUT×SUT (#11): CA da `Rede`
+    /// da rodada, a tabela DNS compartilhada dela e o
+    /// domínio do outro SUT — que tem que provisionar
+    /// ANTES (é do SRV dele na tabela que a config de
+    /// DNS desta instância nasce).
+    pub fn da_rede_com_dns(rede: &Arc<Rede>, tabela: TabelaDns, remoto: &str) -> ProsodyDriver {
+        ProsodyDriver {
+            fonte: FonteCa::DaRede(rede.clone()),
+            estado: Estado::NaoProvisionada,
+            caps: Capacidades::default(),
+            logs_guardados: Vec::new(),
+            dns: Some(ModoDns {
+                tabela,
+                remoto: remoto.to_string(),
+            }),
         }
     }
 
@@ -439,6 +472,74 @@ impl ProsodyDriver {
         let mut it = portas.into_iter();
         let (p_c2s, p_direta, p_s2s) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
 
+        // No modo DNS da federação (#11), a instância
+        // se anuncia na tabela da rodada: só o
+        // `_xmpp-server` — o 0.12 não tem s2s em TLS
+        // direto, e registrar a porta errada faria o par
+        // tentar o protocolo errado.
+        if let Some(m) = &self.dns {
+            m.tabela
+                .registrar_srv(&pedido.dominio, &pedido.dominio, p_s2s, None);
+        }
+
+        // E o DNS do próprio daemon, no mesmo modo: o
+        // libunbound do Prosody sintetiza NXDOMAIN local
+        // pros TLDs de uso especial (.test!) antes de
+        // qualquer consulta — medido na execução do #11
+        // com o lunbound isolado: nem o resolv.conf da
+        // bancada nem forward explícito mudam isso; o
+        // que passa é `local-data` (que vence a zona
+        // embutida pelo casamento mais longo) pro SRV do
+        // remoto, com o A do alvo vindo do arquivo de
+        // hosts da bancada (hoststxt). O SRV do remoto
+        // tem que já estar na tabela — o outro SUT
+        // provisiona antes; sem ele, é erro de
+        // provisionamento, sem fallback silencioso.
+        let mut secao_unbound = String::new();
+        if let Some(m) = &self.dns {
+            // O `local-data` tem UM slot por chave nas
+            // opções do lunbound — e o slot vai pro
+            // `_xmpps-server` (TLS direto), não pro
+            // `_xmpp-server`: medido no código do
+            // Prosody 0.12 (net/server_epoll.lua +
+            // mod_s2s.lua), a saída s2s por STARTTLS não
+            // manda SNI — só a de TLS direto manda
+            // (servername = domínio remoto). Sem SNI, o
+            // Burburinho não resolve o certificado dele
+            // (não há certificado padrão, por desenho) e
+            // o handshake morre com "no server
+            // certificate chain resolved". Com o SRV de
+            // TLS direto no local-data, a cadeia de
+            // resolução do Prosody prefere essa via e a
+            // federação anda por ela (XEP-0368). Sem SRV
+            // direto registrado, cai pro `_xmpp-server` —
+            // e aí o remoto precisa aceitar conexão sem
+            // SNI, o que fica visível no placar.
+            let (rotulo_srv, alvo, porta_remota) = match m.tabela.srv_direto_de(&m.remoto) {
+                Some((alvo, porta)) => ("_xmpps-server", alvo, porta),
+                None => {
+                    let (alvo, porta) = m.tabela.srv_de(&m.remoto).ok_or_else(|| {
+                        ErroDriver::Provisionamento(format!(
+                            "sem SRV de {} na tabela da rodada (o outro SUT provisiona antes)",
+                            m.remoto
+                        ))
+                    })?;
+                    ("_xmpp-server", alvo, porta)
+                }
+            };
+            let hosts = dir.join("hosts-bancada");
+            fs::write(&hosts, format!("127.0.0.1 {alvo}\n"))
+                .map_err(|e| ErroDriver::Provisionamento(format!("hosts da bancada: {e}")))?;
+            secao_unbound = format!(
+                "unbound = {{ hoststxt = \"{}\", options = {{ [\"local-data:\"] = \"{}._tcp.{}. 60 IN SRV 0 5 {} {}.\" }} }}\n",
+                hosts.display(),
+                rotulo_srv,
+                m.remoto,
+                porta_remota,
+                alvo,
+            );
+        }
+
         let dir_s = dir.display();
         let config = dir.join("prosody.cfg.lua");
         let texto = format!(
@@ -450,6 +551,7 @@ impl ProsodyDriver {
              legacy_ssl_ssl = {{ key = \"{key}\", certificate = \"{cert}\" }}\n\
              s2s_ports = {{ {p_s2s} }}\n\
              ssl = {{ cafile = \"{ca}\" }}\n\
+             {unbound}\
              modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\" }}\n\
              s2s_require_encryption = true\n\
              s2s_secure_auth = true\n\
@@ -462,6 +564,7 @@ impl ProsodyDriver {
             cert = cert_path.display(),
             ca = ca_path.display(),
             dom = pedido.dominio,
+            unbound = secao_unbound,
         );
         fs::write(&config, texto)
             .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;

@@ -46,15 +46,39 @@ fecham a lacuna, todas neste repo:
    Um respondedor só por rodada — com
    `SO_REUSEADDR`, dois respondedores na porta 53
    dividiriam as consultas entre tabelas diferentes.
-2. **Prosody sob o mesmo teto de DNS.** O driver do
-   Prosody ganha o modo com DNS compartilhado: ao
-   provisionar, registra o próprio `_xmpp-server`
-   na tabela (sem `_xmpps-server` — o Prosody 0.12
-   não tem s2s em TLS direto) e sobe com o
-   `resolv.conf` da bancada bind-montado no namespace
-   de montagem dele, o mesmo truque do Burburinho
-   (`unshare -m` + bind + exec). Sem o modo, o driver
-   não muda em nada.
+2. **O DNS do Prosody é o libunbound — e ele não
+   lê a bancada pelo resolv.conf.** O desenho
+   original (bind-montar o `resolv.conf` no
+   namespace dele, como no Burburinho) foi medido e
+   caiu: o resolvedor do Prosody 0.12 é o libunbound,
+   que **sintetiza NXDOMAIN local pros TLDs de uso
+   especial (`.test`, `.invalid`) antes de qualquer
+   consulta** — nem o nameserver da bancada no
+   resolv.conf nem forward explícito mudam isso
+   (provado com o lunbound isolado, sonda no
+   respondedor e o debug do daemon). O que passa é
+   o mecanismo do próprio unbound: **`local-data`
+   vence a zona embutida** pelo casamento mais
+   longo, e o A do alvo vem do arquivo de hosts da
+   bancada (`hoststxt`, que o unbound lê como
+   local-data). Então o driver do Prosody, no modo
+   DNS, registra o próprio `_xmpp-server` na tabela
+   da rodada e escreve na config da instância a
+   seção `unbound` com o SRV do remoto em
+   `local-data` e o hosts da bancada. Dois detalhes
+   medidos no caminho: (a) o `local-data` tem um
+   slot por chave nas opções do lunbound — e o slot
+   vai pro `_xmpps-server` (TLS direto), porque a
+   saída s2s por STARTTLS do Prosody 0.12 **não
+   manda SNI** (só a de TLS direto manda), e sem SNI
+   o Burburinho não resolve o certificado dele —
+   a federação anda pela via de TLS direto
+   (XEP-0368), que a cadeia de resolução do Prosody
+   já prefere; (b) sem presença inicial anunciada, o
+   Burburinho não entrega mensagem de JID bare pra
+   sessão — os agentes da rodada anunciam presença
+   ao conectar, como cliente de verdade. Sem o modo
+   DNS, o driver não muda em nada.
 3. **Âncora única.** Os dois drivers nascem
    `da_rede` sobre a mesma `Rede` da rodada: os
    certificados dos dois lados saem da mesma CA, que
