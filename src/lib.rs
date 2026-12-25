@@ -10,6 +10,7 @@ pub mod contrato;
 pub mod driver;
 pub mod falso;
 pub mod peer;
+pub mod prosody;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

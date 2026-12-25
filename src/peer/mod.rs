@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use sha2::{Digest, Sha256};
 
 use crate::agente::stanza::{ErroLeitura, EventoXml, LeitorXml, atributo, escapar};
@@ -124,6 +125,37 @@ impl Rede {
             ca: CaBancada::nova(),
             enderecos: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// O DER da CA da bancada: a âncora que os drivers de
+    /// servidor dividem com o peer quando sobem na mesma
+    /// rede (é o que deixa o Prosody descartável confiar no
+    /// certificado do peer e vice-versa).
+    pub fn ca_der(&self) -> Vec<u8> {
+        self.ca.der.clone()
+    }
+
+    /// Emite a folha de um domínio na CA da bancada, na
+    /// variante pedida — a mesma emissão que o `Peer` usa
+    /// pros seus próprios certificados.
+    pub fn folha(
+        &self,
+        dominio: &str,
+        variante: VarianteCert,
+    ) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
+        match variante {
+            VarianteCert::Completo => self.ca.folha(
+                dominio,
+                &[
+                    rcgen::ExtendedKeyUsagePurpose::ServerAuth,
+                    rcgen::ExtendedKeyUsagePurpose::ClientAuth,
+                ],
+            ),
+            VarianteCert::EstiloLetsEncrypt => self
+                .ca
+                .folha(dominio, &[rcgen::ExtendedKeyUsagePurpose::ServerAuth]),
+            VarianteCert::NaoConfiavel => cert::folha_autoassinada(dominio),
+        }
     }
 
     fn registrar(&self, dominio: &str, starttls: u16, direta: u16) {

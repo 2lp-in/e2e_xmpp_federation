@@ -22,6 +22,15 @@ impl CaBancada {
     pub fn nova() -> CaBancada {
         let mut params = rcgen::CertificateParams::new(vec!["ca.bancada.test".to_string()])
             .expect("params da CA");
+        // DN próprio e distinto do das folhas: com o DN
+        // padrão do rcgen ("rcgen self signed cert") em
+        // todos os certificados, o OpenSSL trata a folha
+        // como autoassinada (emissor == assunto) e a cadeia
+        // não monta — achado do ticket #6 contra o Prosody
+        // real; o webpki nem ligava.
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "ca.bancada.test");
         params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
         params.key_usages = vec![
             rcgen::KeyUsagePurpose::KeyCertSign,
@@ -41,6 +50,9 @@ impl CaBancada {
     ) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
         let mut params =
             rcgen::CertificateParams::new(vec![dominio.to_string()]).expect("params folha");
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, dominio);
         params.extended_key_usages = ekus.to_vec();
         let key = rcgen::KeyPair::generate().expect("chave folha");
         let cert = params
@@ -60,6 +72,9 @@ impl CaBancada {
 /// recusa.
 pub fn folha_autoassinada(dominio: &str) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
     let mut params = rcgen::CertificateParams::new(vec![dominio.to_string()]).expect("params auto");
+    params
+        .distinguished_name
+        .push(rcgen::DnType::CommonName, dominio);
     params.extended_key_usages = vec![
         rcgen::ExtendedKeyUsagePurpose::ServerAuth,
         rcgen::ExtendedKeyUsagePurpose::ClientAuth,

@@ -1,0 +1,617 @@
+//! O driver do Prosody (ticket #6): o harness descartável
+//! do servidor real pinado, implementando o contrato do
+//! ticket #5. O desenho mora em `docs/prosody.md`.
+//!
+//! A instância é um processo `prosody` por provisionamento,
+//! com diretório, config, dados, certificados e log próprios
+//! sob o temporário do sistema — nada toca a instalação do
+//! sistema além de executar o binário pinado.
+
+use std::collections::HashSet;
+use std::fs;
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+
+use crate::agente::conexao::{self, Conexao};
+use crate::agente::scram::ScramCliente;
+use crate::agente::stanza::EventoXml;
+use crate::driver::{
+    AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog, Pedido,
+    ProvaDesmontagem,
+};
+use crate::peer::Rede;
+use crate::peer::VarianteCert;
+use crate::peer::cert::{CaBancada, folha_autoassinada};
+
+/// A versão pinada do artefato (pacote Ubuntu 24.04). O
+/// provisionar confere o pacote instalado contra esta
+/// constante: a bancada roda o que está registrado, não o
+/// que a máquina tiver um dia.
+pub const VERSAO_PROSODY: &str = "0.12.4-1build3";
+
+const CTL: &str = "/usr/bin/prosodyctl";
+const USUARIO_SERVICO: &str = "bancada";
+
+static CONTADOR: AtomicU64 = AtomicU64::new(0);
+
+/// De onde vem a CA que emite a folha do Prosody: própria
+/// do driver, ou a `Rede` do peer — a segunda forma é a que
+/// deixa a rodada s2s federar por EXTERNAL com uma âncora
+/// só pros dois lados.
+enum FonteCa {
+    Propria(Box<CaBancada>),
+    DaRede(Arc<Rede>),
+}
+
+impl FonteCa {
+    fn der(&self) -> Vec<u8> {
+        match self {
+            FonteCa::Propria(ca) => ca.der.clone(),
+            FonteCa::DaRede(rede) => rede.ca_der(),
+        }
+    }
+
+    fn folha(
+        &self,
+        dominio: &str,
+        cenario: CenarioCertificado,
+    ) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
+        match (self, cenario) {
+            (_, CenarioCertificado::Autoassinado) => folha_autoassinada(dominio),
+            (FonteCa::Propria(ca), CenarioCertificado::CaBancada) => ca.folha(
+                dominio,
+                &[
+                    rcgen::ExtendedKeyUsagePurpose::ServerAuth,
+                    rcgen::ExtendedKeyUsagePurpose::ClientAuth,
+                ],
+            ),
+            (FonteCa::Propria(ca), CenarioCertificado::EstiloLetsEncrypt) => {
+                ca.folha(dominio, &[rcgen::ExtendedKeyUsagePurpose::ServerAuth])
+            }
+            (FonteCa::DaRede(rede), CenarioCertificado::CaBancada) => {
+                rede.folha(dominio, VarianteCert::Completo)
+            }
+            (FonteCa::DaRede(rede), CenarioCertificado::EstiloLetsEncrypt) => {
+                rede.folha(dominio, VarianteCert::EstiloLetsEncrypt)
+            }
+        }
+    }
+}
+
+struct Instancia {
+    dir: PathBuf,
+    config: PathBuf,
+    log: PathBuf,
+    pidfile: PathBuf,
+    dominio: String,
+    enderecos: Enderecos,
+    senha_servico: String,
+    contas: HashSet<String>,
+}
+
+enum Estado {
+    NaoProvisionada,
+    Provisionada(Box<Instancia>),
+    Desmontada,
+}
+
+pub struct ProsodyDriver {
+    fonte: FonteCa,
+    estado: Estado,
+    caps: Capacidades,
+    logs_guardados: Vec<LinhaLog>,
+}
+
+impl ProsodyDriver {
+    /// Driver com CA própria: o caso da suíte de contrato e
+    /// da rodada c2s.
+    pub fn novo() -> ProsodyDriver {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        ProsodyDriver {
+            fonte: FonteCa::Propria(Box::new(CaBancada::nova())),
+            estado: Estado::NaoProvisionada,
+            caps: Capacidades::default(),
+            logs_guardados: Vec::new(),
+        }
+    }
+
+    /// Driver dividindo a CA da `Rede` do peer: o caso da
+    /// rodada s2s.
+    pub fn da_rede(rede: &Arc<Rede>) -> ProsodyDriver {
+        ProsodyDriver {
+            fonte: FonteCa::DaRede(rede.clone()),
+            estado: Estado::NaoProvisionada,
+            caps: Capacidades::default(),
+            logs_guardados: Vec::new(),
+        }
+    }
+
+    /// O DER da CA que emite a folha desta instância — a
+    /// raiz que o agente validador recebe na `ConfigConexao`.
+    pub fn ca_der(&self) -> Vec<u8> {
+        self.fonte.der()
+    }
+}
+
+impl Default for ProsodyDriver {
+    fn default() -> Self {
+        Self::novo()
+    }
+}
+
+/// PEM a partir do DER, com o rótulo do tipo — o Prosody lê
+/// os arquivos da instância nesse formato.
+fn pem(rotulo: &str, der: &[u8]) -> String {
+    use base64::Engine;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(der);
+    let mut s = format!("-----BEGIN {rotulo}-----\n");
+    for linha in b64.as_bytes().chunks(64) {
+        s.push_str(std::str::from_utf8(linha).expect("base64 é ascii"));
+        s.push('\n');
+    }
+    s.push_str(&format!("-----END {rotulo}-----\n"));
+    s
+}
+
+fn porta_livre() -> Result<u16, ErroDriver> {
+    let l = TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| ErroDriver::Provisionamento(format!("sortear porta: {e}")))?;
+    Ok(l.local_addr()
+        .map_err(|e| ErroDriver::Provisionamento(format!("porta sorteada: {e}")))?
+        .port())
+}
+
+fn ctl(config: &Path, args: &[&str]) -> Result<String, String> {
+    let saida = Command::new(CTL)
+        .arg("--config")
+        .arg(config)
+        .args(args)
+        .output()
+        .map_err(|e| format!("prosodyctl {args:?}: {e}"))?;
+    let texto = format!(
+        "{}{}",
+        String::from_utf8_lossy(&saida.stdout),
+        String::from_utf8_lossy(&saida.stderr)
+    );
+    if saida.status.success() {
+        Ok(texto)
+    } else {
+        Err(format!(
+            "prosodyctl {args:?} saiu {}: {}",
+            saida.status,
+            texto.trim()
+        ))
+    }
+}
+
+fn liberar_permissoes(dir: &Path) -> Result<(), ErroDriver> {
+    // O daemon desce pra usuária `prosody` ao subir como
+    // root; a árvore da instância precisa ser atravessável
+    // e gravável por ela. É diretório temporário de bancada,
+    // apagado na desmontagem.
+    let meta =
+        fs::metadata(dir).map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?;
+    let modo = if meta.is_dir() { 0o777 } else { 0o666 };
+    fs::set_permissions(dir, fs::Permissions::from_mode(modo))
+        .map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?;
+    if meta.is_dir() {
+        for entrada in fs::read_dir(dir)
+            .map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?
+        {
+            let entrada =
+                entrada.map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?;
+            liberar_permissoes(&entrada.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn ler_logs_do_arquivo(log: &Path) -> Vec<LinhaLog> {
+    let Ok(texto) = fs::read_to_string(log) else {
+        return Vec::new();
+    };
+    texto
+        .lines()
+        .enumerate()
+        .map(|(i, l)| LinhaLog {
+            instante: (i + 1) as u64,
+            texto: l.to_string(),
+        })
+        .collect()
+}
+
+fn rabo_do_log(log: &Path) -> String {
+    let linhas = ler_logs_do_arquivo(log);
+    linhas
+        .iter()
+        .rev()
+        .take(5)
+        .map(|l| l.texto.as_str())
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+impl Driver for ProsodyDriver {
+    fn provisionar(&mut self, pedido: &Pedido) -> Result<(), ErroDriver> {
+        if !matches!(self.estado, Estado::NaoProvisionada) {
+            return Err(ErroDriver::Provisionamento(
+                "instância já provisionada ou desmontada".to_string(),
+            ));
+        }
+        if !pedido.dominio.ends_with(".test") {
+            return Err(ErroDriver::Provisionamento(format!(
+                "domínio fora de .test: {}",
+                pedido.dominio
+            )));
+        }
+        // O artefato pinado é conferido, não presumido.
+        let versao = Command::new("dpkg-query")
+            .args(["-W", "-f=${Version}", "prosody"])
+            .output()
+            .map_err(|e| ErroDriver::Provisionamento(format!("dpkg-query: {e}")))?;
+        let versao = String::from_utf8_lossy(&versao.stdout).trim().to_string();
+        if versao != VERSAO_PROSODY {
+            return Err(ErroDriver::Provisionamento(format!(
+                "prosody instalado é {versao:?}, o pinado é {VERSAO_PROSODY}"
+            )));
+        }
+
+        let n = CONTADOR.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("e2e-prosody-{}-{n}", std::process::id()));
+        let resultado = self.subir_instancia(&dir, pedido);
+        if let Err(e) = resultado {
+            // Provisionamento que falhou não deixa instância
+            // pela metade: para o processo se subiu e apaga
+            // a árvore.
+            let config = dir.join("prosody.cfg.lua");
+            if config.exists() {
+                let _ = ctl(&config, &["stop"]);
+            }
+            let _ = fs::remove_dir_all(&dir);
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn criar_conta(&mut self, usuario: &str, senha: &str) -> Result<(), ErroDriver> {
+        let inst = match &mut self.estado {
+            Estado::Provisionada(i) => i,
+            _ => {
+                return Err(ErroDriver::Conta("instância não provisionada".to_string()));
+            }
+        };
+        if inst.contas.contains(usuario) {
+            return Err(ErroDriver::Conta(format!(
+                "conta já existe: {usuario}@{}",
+                inst.dominio
+            )));
+        }
+        let dominio = inst.dominio.clone();
+        ctl(&inst.config, &["register", usuario, &dominio, senha]).map_err(ErroDriver::Conta)?;
+        inst.contas.insert(usuario.to_string());
+        Ok(())
+    }
+
+    fn enderecos(&self) -> Result<Enderecos, ErroDriver> {
+        match &self.estado {
+            Estado::Provisionada(i) => Ok(i.enderecos.clone()),
+            _ => Err(ErroDriver::Endereco(
+                "instância não provisionada".to_string(),
+            )),
+        }
+    }
+
+    fn ler_disco(&mut self) -> Result<AnuncioDisco, ErroDriver> {
+        let (porta, dominio, senha, ca_der) = match &self.estado {
+            Estado::Provisionada(i) => (
+                i.enderecos
+                    .c2s_starttls
+                    .ok_or_else(|| ErroDriver::Disco("sem porta c2s na instância".to_string()))?,
+                i.dominio.clone(),
+                i.senha_servico.clone(),
+                self.fonte.der(),
+            ),
+            _ => return Err(ErroDriver::Disco("instância não provisionada".to_string())),
+        };
+        consultar_disco(porta, &dominio, &senha, &ca_der).map_err(ErroDriver::Disco)
+    }
+
+    fn coletar_logs(&self) -> Result<Vec<LinhaLog>, ErroDriver> {
+        match &self.estado {
+            Estado::Provisionada(i) => Ok(ler_logs_do_arquivo(&i.log)),
+            Estado::Desmontada => Ok(self.logs_guardados.clone()),
+            Estado::NaoProvisionada => Ok(Vec::new()),
+        }
+    }
+
+    fn desmontar(&mut self) -> Result<ProvaDesmontagem, ErroDriver> {
+        let inst = match std::mem::replace(&mut self.estado, Estado::Desmontada) {
+            Estado::Provisionada(i) => i,
+            outro => {
+                self.estado = outro;
+                return Err(ErroDriver::Desmontagem(
+                    "instância não provisionada".to_string(),
+                ));
+            }
+        };
+        self.logs_guardados = ler_logs_do_arquivo(&inst.log);
+        let pid = fs::read_to_string(&inst.pidfile)
+            .ok()
+            .and_then(|t| t.trim().parse::<i32>().ok());
+        let _ = ctl(&inst.config, &["stop"]);
+        if let Some(pid) = pid {
+            let limite = Instant::now() + Duration::from_secs(5);
+            while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < limite {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if Path::new(&format!("/proc/{pid}")).exists() {
+                let _ = Command::new("kill").arg(pid.to_string()).output();
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+        let processo_ausente = pid
+            .map(|p| !Path::new(&format!("/proc/{p}")).exists())
+            .unwrap_or(true);
+        let portas = [
+            inst.enderecos.c2s_starttls,
+            inst.enderecos.c2s_direct_tls,
+            inst.enderecos.s2s_starttls,
+            inst.enderecos.s2s_direct_tls,
+        ];
+        let portas_livres = portas
+            .iter()
+            .flatten()
+            .all(|p| TcpStream::connect(("127.0.0.1", *p)).is_err());
+        let _ = fs::remove_dir_all(&inst.dir);
+        let diretorio_removido = !inst.dir.exists();
+        Ok(ProvaDesmontagem {
+            processo_ausente,
+            portas_livres,
+            diretorio_removido,
+        })
+    }
+
+    fn capacidades(&self) -> &Capacidades {
+        &self.caps
+    }
+}
+
+impl ProsodyDriver {
+    fn subir_instancia(&mut self, dir: &Path, pedido: &Pedido) -> Result<(), ErroDriver> {
+        let data = dir.join("data");
+        let certs = dir.join("certs");
+        fs::create_dir_all(&data)
+            .and_then(|_| fs::create_dir_all(&certs))
+            .map_err(|e| ErroDriver::Provisionamento(format!("criar diretório: {e}")))?;
+
+        let (cadeia, chave) = self.fonte.folha(&pedido.dominio, pedido.cenario);
+        let mut cert_pem = String::new();
+        for c in &cadeia {
+            cert_pem.push_str(&pem("CERTIFICATE", c.as_ref()));
+        }
+        let cert_path = certs.join(format!("{}.crt", pedido.dominio));
+        let key_path = certs.join(format!("{}.key", pedido.dominio));
+        let ca_path = certs.join("ca.crt");
+        fs::write(&cert_path, &cert_pem)
+            .and_then(|_| fs::write(&key_path, pem("PRIVATE KEY", chave.secret_der())))
+            .and_then(|_| {
+                let ca_der = if pedido.cenario == CenarioCertificado::Autoassinado {
+                    cadeia[0].as_ref().to_vec()
+                } else {
+                    self.fonte.der()
+                };
+                fs::write(&ca_path, pem("CERTIFICATE", &ca_der))
+            })
+            .map_err(|e| ErroDriver::Provisionamento(format!("certificados: {e}")))?;
+
+        let mut portas = HashSet::new();
+        while portas.len() < 3 {
+            portas.insert(porta_livre()?);
+        }
+        let mut it = portas.into_iter();
+        let (p_c2s, p_direta, p_s2s) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
+
+        let dir_s = dir.display();
+        let config = dir.join("prosody.cfg.lua");
+        let texto = format!(
+            "data_path = \"{dir_s}/data\"\n\
+             pidfile = \"{dir_s}/prosody.pid\"\n\
+             log = {{ {{ levels = {{ min = \"info\" }}, to = \"file\", filename = \"{dir_s}/prosody.log\" }} }}\n\
+             c2s_ports = {{ {p_c2s} }}\n\
+             legacy_ssl_ports = {{ {p_direta} }}\n\
+             legacy_ssl_ssl = {{ key = \"{key}\", certificate = \"{cert}\" }}\n\
+             s2s_ports = {{ {p_s2s} }}\n\
+             ssl = {{ cafile = \"{ca}\" }}\n\
+             modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\" }}\n\
+             s2s_require_encryption = true\n\
+             s2s_secure_auth = true\n\
+             VirtualHost \"{dom}\"\n\
+             \x20 authentication = \"internal_hashed\"\n\
+             \x20 password_hash = \"SHA-256\"\n\
+             \x20 ssl = {{ key = \"{key}\", certificate = \"{cert}\", cafile = \"{ca}\" }}\n",
+            dir_s = dir_s,
+            key = key_path.display(),
+            cert = cert_path.display(),
+            ca = ca_path.display(),
+            dom = pedido.dominio,
+        );
+        fs::write(&config, texto)
+            .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;
+        liberar_permissoes(dir)?;
+
+        ctl(&config, &["start"]).map_err(ErroDriver::Provisionamento)?;
+
+        // As portas provam a subida; o s2s em TLS direto não
+        // existe no 0.12, então só três são cobradas aqui.
+        let limite = Instant::now() + Duration::from_secs(15);
+        for p in [p_c2s, p_direta, p_s2s] {
+            loop {
+                if TcpStream::connect(("127.0.0.1", p)).is_ok() {
+                    break;
+                }
+                if Instant::now() > limite {
+                    return Err(ErroDriver::PortaNaoAbriu(format!(
+                        "porta {p} não abriu; log: {}",
+                        rabo_do_log(&dir.join("prosody.log"))
+                    )));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+
+        let senha_servico = format!(
+            "bancada-{}-{}",
+            std::process::id(),
+            CONTADOR.load(Ordering::SeqCst)
+        );
+        ctl(
+            &config,
+            &["register", USUARIO_SERVICO, &pedido.dominio, &senha_servico],
+        )
+        .map_err(ErroDriver::Provisionamento)?;
+
+        let mut contas = HashSet::new();
+        contas.insert(USUARIO_SERVICO.to_string());
+        self.caps = pedido.capacidades.clone();
+        self.estado = Estado::Provisionada(Box::new(Instancia {
+            dir: dir.to_path_buf(),
+            config,
+            log: dir.join("prosody.log"),
+            pidfile: dir.join("prosody.pid"),
+            dominio: pedido.dominio.clone(),
+            enderecos: Enderecos {
+                host: "127.0.0.1".to_string(),
+                c2s_starttls: Some(p_c2s),
+                c2s_direct_tls: Some(p_direta),
+                s2s_starttls: Some(p_s2s),
+                s2s_direct_tls: None,
+            },
+            senha_servico,
+            contas,
+        }));
+        Ok(())
+    }
+}
+
+/// A consulta de disco do driver: entra com a conta de
+/// serviço e pergunta `disco#info`/`disco#items` ao próprio
+/// servidor, com as mesmas peças do agente validador
+/// (STARTTLS contra a CA da bancada + SCRAM-SHA-256).
+fn consultar_disco(
+    porta: u16,
+    dominio: &str,
+    senha: &str,
+    ca_der: &[u8],
+) -> Result<AnuncioDisco, String> {
+    // Prazo folgado: o driver divide a máquina com outras
+    // instâncias da bancada durante a suíte.
+    let prazo = Duration::from_secs(15);
+    let sock = conexao::conectar_tcp("127.0.0.1", porta, prazo).map_err(|e| e.to_string())?;
+    let mut con = conexao::conexao_clara(sock);
+    let mut scram = ScramCliente::new(USUARIO_SERVICO, senha);
+
+    abrir_stream(&mut con, dominio)?;
+    let features = esperar_features(&mut con)?;
+    if !features.contains("starttls") {
+        return Err(format!("sem starttls nas features: {features}"));
+    }
+    con.escrever("<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>")
+        .map_err(|e| e.to_string())?;
+    esperar_elemento(&mut con, |el| el.contains("<proceed"))?;
+    let sock = con
+        .soquete
+        .take()
+        .ok_or("socket guardado ausente na subida STARTTLS")?;
+    let raiz = conexao::raiz_de_der(ca_der)?;
+    let mut con = conexao::subir_tls(sock, dominio, raiz)?;
+
+    abrir_stream(&mut con, dominio)?;
+    let features = esperar_features(&mut con)?;
+    if !features.contains("SCRAM-SHA-256") {
+        return Err(format!("sem SCRAM-SHA-256 nas features: {features}"));
+    }
+    let primeiro = scram.primeiro();
+    con.escrever(&format!(
+        "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='SCRAM-SHA-256'>{primeiro}</auth>"
+    ))
+    .map_err(|e| e.to_string())?;
+    let challenge = esperar_elemento(&mut con, |el| el.contains("<challenge"))?;
+    let corpo = texto_do_elemento(&challenge);
+    let resposta = scram.responder(&corpo)?;
+    con.escrever(&format!(
+        "<response xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{resposta}</response>"
+    ))
+    .map_err(|e| e.to_string())?;
+    let sucesso = esperar_elemento(&mut con, |el| el.contains("<success"))?;
+    scram.conferir_sucesso(&texto_do_elemento(&sucesso))?;
+
+    abrir_stream(&mut con, dominio)?;
+    let _ = esperar_features(&mut con)?;
+    con.escrever(
+        "<iq type='set' id='bind-disco'><bind xmlns='urn:ietf:params:xml:ns:xmpp-bind'><resource>disco</resource></bind></iq>",
+    )
+    .map_err(|e| e.to_string())?;
+    esperar_elemento(&mut con, |el| {
+        el.contains("id='bind-disco'") || el.contains("id=\"bind-disco\"")
+    })?;
+
+    con.escrever(&format!(
+        "<iq type='get' to='{dominio}' id='disco-info'><query xmlns='http://jabber.org/protocol/disco#info'/></iq>"
+    ))
+    .map_err(|e| e.to_string())?;
+    let info = esperar_elemento(&mut con, |el| {
+        el.contains("<iq") && (el.contains("id='disco-info'") || el.contains("id=\"disco-info\""))
+    })?;
+    con.escrever(&format!(
+        "<iq type='get' to='{dominio}' id='disco-items'><query xmlns='http://jabber.org/protocol/disco#items'/></iq>"
+    ))
+    .map_err(|e| e.to_string())?;
+    let items = esperar_elemento(&mut con, |el| {
+        el.contains("<iq") && (el.contains("id='disco-items'") || el.contains("id=\"disco-items\""))
+    })?;
+    let _ = con.escrever("</stream:stream>");
+    Ok(AnuncioDisco { info, items })
+}
+
+fn abrir_stream(con: &mut Conexao, dominio: &str) -> Result<(), String> {
+    con.escrever(&format!(
+        "<stream:stream to='{dominio}' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>"
+    ))
+    .map_err(|e| e.to_string())
+}
+
+fn esperar_features(con: &mut Conexao) -> Result<String, String> {
+    esperar_elemento(con, |el| el.contains("stream:features"))
+}
+
+fn esperar_elemento(con: &mut Conexao, pred: impl Fn(&str) -> bool) -> Result<String, String> {
+    loop {
+        match con.leitor.proximo() {
+            Ok(Some(EventoXml::Elemento(el))) => {
+                if pred(&el) {
+                    return Ok(el);
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => return Err("fim do stream".to_string()),
+            Err(e) => return Err(format!("leitura: {e:?}")),
+        }
+    }
+}
+
+fn texto_do_elemento(el: &str) -> String {
+    let inicio = el.find('>').map(|i| i + 1).unwrap_or(0);
+    let fim = el.rfind('<').unwrap_or(el.len());
+    if fim > inicio {
+        el[inicio..fim].to_string()
+    } else {
+        String::new()
+    }
+}

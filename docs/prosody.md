@@ -60,6 +60,27 @@ fatos da prova (processo ausente, portas livres,
 diretório removido) e só devolve prova completa com os
 três de pé.
 
+## O que o experimento com o artefato real ensinou
+
+- Com `authentication = "internal_hashed"` no padrão, o
+  Prosody 0.12.4 anuncia só SCRAM-SHA-1 e PLAIN. A opção
+  **`password_hash = "SHA-256"`** no VirtualHost troca o
+  verificador guardado e o servidor passa a anunciar
+  SCRAM-SHA-256 — é o que a config gerada usa, porque o
+  agente validador (#3) fala SCRAM-SHA-256.
+- TLS direto: o c2s existe como serviço `legacy_ssl`
+  (`legacy_ssl_ports`/`legacy_ssl_ssl`); **s2s em TLS
+  direto não existe no 0.12.4** (o serviço
+  `s2s_direct_tls` sobe "em nenhuma porta"). Por isso o
+  manifesto do Prosody declara `direct_tls = false` e o
+  `enderecos` traz `s2s_direct_tls = None` — a bancada não
+  declara o que o artefato não tem; a porta direta c2s é
+  exposta e exercitada pela rodada mesmo assim.
+- Rodando como root, o daemon desce pra usuária `prosody`:
+  a árvore da instância nasce com permissões abertas
+  (temporário de bancada, apagado na desmontagem) e a
+  subida é por `prosodyctl start`, que daemoniza direito.
+
 ## Rodadas do aceite (tests/prosody.rs)
 
 - A suíte de contrato inteira contra o driver.
