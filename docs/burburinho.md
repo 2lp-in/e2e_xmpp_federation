@@ -206,3 +206,22 @@ não: o placar imprime as duas, nomeadas.
 Defeito do SUT que a rodada achar vira ticket nomeado
 no repo `lumen/burburinho` — nunca conserto dentro
 deste ticket; defeito da bancada se corrige aqui.
+
+## Mutação do diff (fase 7)
+
+O diff deste ticket tem 127 mutantes. A fatia de
+`src/peer/mod.rs` + `src/prosody.rs` (16) foi avaliada:
+5 pegos, 6 inviáveis e 5 escapados nomeados no laudo —
+`Rede::registrar_servidor` (fiação que nenhum teste
+exercita hoje), os dois `&&` do predicado da consulta
+de disco do peer (observáveis só com um injetor de
+iq-isca, que a bancada não tem) e as duas aritméticas
+de prazo da mesma consulta (não observáveis com
+respostas locais rápidas). A fatia de
+`src/burburinho.rs` (111) ficou **não avaliada**: o
+baseline da árvore copiada do cargo-mutants reprova
+sob a carga alta sustentada das frentes paralelas
+(load 16–24) nos prazos do C5 e da leitura de disco,
+medido duas vezes — a suíte é verde na árvore real
+com a máquina quieta. A dívida está registrada no
+ticket #25, com o critério de aceite dela.
