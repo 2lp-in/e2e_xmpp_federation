@@ -229,11 +229,15 @@ fn presenca_com_prioridade_visivel_pra_terceira_conta() {
     let mut carol = Agente::conectar_starttls(&cfg_agente(&d, "carol", "celular", false))
         .expect("carol conecta");
     carol.anunciar_presenca().expect("presenca carol");
-    carol.adicionar_roster("alice@alfa.test").expect("roster carol");
+    carol
+        .adicionar_roster("alice@alfa.test")
+        .expect("roster carol");
     alice
         .esperar_assinatura_de("carol@alfa.test")
         .expect("alice ve assinatura");
-    alice.aprovar_assinatura("carol@alfa.test").expect("alice aprova");
+    alice
+        .aprovar_assinatura("carol@alfa.test")
+        .expect("alice aprova");
     // Como clientes de verdade respondendo à sonda do
     // servidor: os dois recursos reanunciam depois da
     // aprovação da assinatura.
