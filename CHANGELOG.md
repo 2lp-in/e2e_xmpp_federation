@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- SPEC-001 (ticket #2): especificação permanente do instrumento
+  E2E de XMPP em `docs/spec/SPEC-001-protocolo-e2e-xmpp.md` —
+  estágios P e R, contrato de driver, coreografia numerada
+  c2s (C1–C8) e s2s (S1–S7), princípio descartável com CA de
+  bancada e certificado estilo Let's Encrypt, proibição de
+  sparring e pacote de auditoria por rodada. README aponta
+  pra spec como desenho vigente.
 - Inicialização do repositório em conformidade com a norma GOST v3.
 - Dia Zero (ticket #1): anatomia essencial com o perfil Lilya 2.5.0
   (rust, GPL-3.0), README com o desenho v2 do instrumento E2E de

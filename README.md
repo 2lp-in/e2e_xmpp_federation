@@ -23,8 +23,9 @@ de ponta a ponta, nos moldes do `e2e_ap_federation`.
   (bouncer) já nesta onda.
 - **Auditoria por rodada:** placar item a item, logs e
   anúncios lidos em `docs/sessions/<data>-<id>/`.
-- A especificação permanente é a SPEC-001 em
-  `docs/spec/`; o plano vive nos tickets deste repo.
+- A especificação permanente e o desenho vigente é a
+  [SPEC-001](docs/spec/SPEC-001-protocolo-e2e-xmpp.md);
+  o plano vive nos tickets deste repo.
 
 ## Conformidade GOST
 
