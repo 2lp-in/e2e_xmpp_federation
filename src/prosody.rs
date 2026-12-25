@@ -213,6 +213,27 @@ fn liberar_permissoes(dir: &Path) -> Result<(), ErroDriver> {
     Ok(())
 }
 
+/// Garante travessia (o+x) nos ancestrais do diretório da
+/// instância: se o temporário do sistema mora sob um
+/// diretório privado (ex.: TMPDIR apontando pra dentro da
+/// home), a usuária `prosody` não alcança a config e o
+/// daemon nem lê o arquivo — achado da linha de base da
+/// mutação do #6. Só acrescenta o bit de travessia; nunca
+/// remove permissão de ninguém.
+fn liberar_travessia(dir: &Path) -> Result<(), ErroDriver> {
+    let mut atual = dir.parent();
+    while let Some(p) = atual {
+        if let Ok(meta) = fs::metadata(p) {
+            let modo = meta.permissions().mode();
+            if modo & 0o001 == 0 {
+                let _ = fs::set_permissions(p, fs::Permissions::from_mode(modo | 0o001));
+            }
+        }
+        atual = p.parent();
+    }
+    Ok(())
+}
+
 fn ler_logs_do_arquivo(log: &Path) -> Vec<LinhaLog> {
     let Ok(texto) = fs::read_to_string(log) else {
         return Vec::new();
@@ -445,6 +466,7 @@ impl ProsodyDriver {
         fs::write(&config, texto)
             .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;
         liberar_permissoes(dir)?;
+        liberar_travessia(dir)?;
 
         ctl(&config, &["start"]).map_err(ErroDriver::Provisionamento)?;
 
