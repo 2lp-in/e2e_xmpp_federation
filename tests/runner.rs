@@ -5,12 +5,13 @@
 //! falha, desmonta, escreve o pacote) e o formato.
 
 use e2e_xmpp_federation::driver::{
-    AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog,
-    Pedido, ProvaDesmontagem,
+    AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog, Pedido,
+    ProvaDesmontagem,
 };
 use e2e_xmpp_federation::falso::DriverFalso;
 use e2e_xmpp_federation::rodada::{
-    Resultado, Trilha, Via, escrever_pacote, executar_rodada, placar_matriz,
+    Celula, Resultado, Rodada, Roteiro, Trilha, TrilhaResultado, Via, escrever_pacote,
+    executar_rodada, placar_matriz,
 };
 use std::path::PathBuf;
 
@@ -30,10 +31,7 @@ fn pedido() -> Pedido {
 }
 
 fn dir_temporaria(rotulo: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!(
-        "e2e-runner-{rotulo}-{}",
-        std::process::id()
-    ));
+    let d = std::env::temp_dir().join(format!("e2e-runner-{rotulo}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).expect("cria dir");
     d
@@ -147,6 +145,135 @@ fn falha_injetada_para_na_funcao_desmonta_e_registra() {
         .expect("escreve pacote vermelho");
     let placar = std::fs::read_to_string(pacote.join("placar.md")).expect("placar");
     assert!(placar.contains("contrato · falha"), "{placar}");
+}
+
+// ——— Testes de unidade da rodada, escritos na ph7 do
+// #10 pros mutantes que escaparam da primeira passada
+// (detalhe(), tem_falha(), nome(), parou() e o detalhe
+// no bloco do placar não eram discriminados por nenhum
+// teste de orquestração).
+
+#[test]
+fn detalhe_de_cada_resultado() {
+    assert_eq!(Resultado::Passa.detalhe(), None);
+    assert_eq!(Resultado::NaoExecutado.detalhe(), None);
+    assert_eq!(
+        Resultado::Falha("erro x".to_string()).detalhe(),
+        Some("erro x")
+    );
+    assert_eq!(
+        Resultado::Divergencia {
+            ticket: "repo#1",
+            detalhe: "forma y".to_string(),
+        }
+        .detalhe(),
+        Some("forma y")
+    );
+    assert_eq!(
+        Resultado::NaoSuportado("sem suporte".to_string()).detalhe(),
+        Some("sem suporte")
+    );
+}
+
+#[test]
+fn tem_falha_da_trilha_decide_mesmo_sem_parada() {
+    // Uma trilha com falha e nenhuma parada registrada:
+    // quem decide é o tem_falha() da trilha — com o `||`
+    // trocado por `&&`, ou o tem_falha() da trilha
+    // forçado a false, esta rodada sairia limpa.
+    let quebrada = TrilhaResultado {
+        nome: "manual".to_string(),
+        sut: "manual".to_string(),
+        celulas: vec![Celula::falha("C1", Via::C2s, "erro manual")],
+        logs: Vec::new(),
+        disco: None,
+        desmontagem: None,
+    };
+    assert!(quebrada.tem_falha());
+    let rodada = Rodada {
+        trilhas: vec![quebrada],
+        parada: None,
+    };
+    assert!(rodada.tem_falha());
+    assert_eq!(rodada.codigo_saida(), 1);
+
+    let limpa = Rodada {
+        trilhas: vec![TrilhaResultado {
+            nome: "manual".to_string(),
+            sut: "manual".to_string(),
+            celulas: vec![Celula::passa("C1", Via::C2s, "foi")],
+            logs: Vec::new(),
+            disco: None,
+            desmontagem: None,
+        }],
+        parada: None,
+    };
+    assert!(!limpa.tem_falha());
+    assert_eq!(limpa.codigo_saida(), 0);
+}
+
+#[test]
+fn nome_de_cada_trilha() {
+    assert_eq!(Trilha::ContratoFalso.nome(), "contrato:falso");
+    assert_eq!(
+        Trilha::Contrato {
+            nome: "contrato:x".to_string(),
+            driver: Box::new(DriverFalso::new()),
+            pedido: pedido(),
+            divergencia_disco: None,
+        }
+        .nome(),
+        "contrato:x"
+    );
+    assert_eq!(Trilha::C2sProsody.nome(), "c2s:prosody");
+    assert_eq!(Trilha::C2sBurburinho.nome(), "c2s:burburinho");
+    assert_eq!(Trilha::S2sProsody.nome(), "s2s:prosody");
+    assert_eq!(Trilha::S2sBurburinho.nome(), "s2s:burburinho");
+}
+
+#[test]
+fn roteiro_para_na_primeira_falha() {
+    let mut r = Roteiro::novo(());
+    assert!(!r.parou());
+    r.passo("C1", Via::C2s, |_| Ok("foi".to_string()));
+    assert!(!r.parou());
+    r.passo("C2", Via::C2s, |_| Err("quebrou".to_string()));
+    assert!(r.parou());
+    r.passo("C3", Via::C2s, |_| Ok("não devia rodar".to_string()));
+    assert!(matches!(
+        r.celulas[2].resultado,
+        Resultado::NaoExecutado
+    ));
+}
+
+#[test]
+fn pacote_mostra_o_detalhe_da_falha_no_bloco_da_trilha() {
+    // O bloco por trilha do placar.md carrega o detalhe
+    // da célula (o `— <detalhe>` depois do resultado):
+    // sem ele, o pacote perde o porquê da falha.
+    let rodada = Rodada {
+        trilhas: vec![TrilhaResultado {
+            nome: "manual".to_string(),
+            sut: "manual".to_string(),
+            celulas: vec![Celula::falha(
+                "C1",
+                Via::C2s,
+                "detalhe-visivel-no-placar",
+            )],
+            logs: Vec::new(),
+            disco: None,
+            desmontagem: None,
+        }],
+        parada: Some(("manual".to_string(), "C1")),
+    };
+    let base = dir_temporaria("detalhe");
+    let pacote = escrever_pacote(&rodada, &base, "2026-12-25", "teste10d", "runner")
+        .expect("escreve pacote");
+    let placar = std::fs::read_to_string(pacote.join("placar.md")).expect("placar");
+    assert!(
+        placar.contains("— detalhe-visivel-no-placar"),
+        "{placar}"
+    );
 }
 
 #[test]
