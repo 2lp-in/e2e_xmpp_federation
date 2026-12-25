@@ -22,10 +22,7 @@ fn cfg(dominio: &str, variante: VarianteCert) -> ConfigPeer {
     }
 }
 
-fn par(
-    va: VarianteCert,
-    vb: VarianteCert,
-) -> (Peer, Peer) {
+fn par(va: VarianteCert, vb: VarianteCert) -> (Peer, Peer) {
     let rede = Rede::nova();
     let a = Peer::subir(cfg("alfa.test", va), rede.clone()).expect("peer alfa");
     let b = Peer::subir(cfg("beta.test", vb), rede).expect("peer beta");
@@ -135,7 +132,8 @@ fn mensagem_presenca_e_disco_cruzam_a_fronteira() {
     b.esperar_mensagem_de("alfa.test", "oi do alfa")
         .expect("beta recebe");
     sab.enviar_presenca().expect("presença vai");
-    b.esperar_presenca_de("alfa.test").expect("beta vê presença");
+    b.esperar_presenca_de("alfa.test")
+        .expect("beta vê presença");
 
     // O sentido contrário reaproveita a fronteira.
     let caminho = b

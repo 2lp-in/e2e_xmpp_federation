@@ -117,6 +117,7 @@ dependencies = [
  "pbkdf2",
  "rcgen",
  "rustls",
+ "rustls-webpki",
  "sha2",
 ]
 
