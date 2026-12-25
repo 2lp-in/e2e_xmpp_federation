@@ -36,14 +36,16 @@ impl RelatorioSuite {
     }
 
     pub fn resultado(&self, nome: &str) -> Option<&Result<(), String>> {
-        self.itens
-            .iter()
-            .find(|(n, _)| *n == nome)
-            .map(|(_, r)| r)
+        self.itens.iter().find(|(n, _)| *n == nome).map(|(_, r)| r)
     }
 }
 
-fn item(itens: &mut Vec<(&'static str, Result<(), String>)>, nome: &'static str, ok: bool, ev: String) {
+fn item(
+    itens: &mut Vec<(&'static str, Result<(), String>)>,
+    nome: &'static str,
+    ok: bool,
+    ev: String,
+) {
     itens.push((nome, if ok { Ok(()) } else { Err(ev) }));
 }
 
@@ -122,10 +124,7 @@ pub fn executar_suite(d: &mut dyn Driver, pedido: &Pedido) -> RelatorioSuite {
 
     // 5. disco: o anúncio cru contém o domínio provisionado.
     let (disco_ok, disco_ev) = match d.ler_disco() {
-        Ok(a) => (
-            a.info.contains(&pedido.dominio),
-            format!("info={}", a.info),
-        ),
+        Ok(a) => (a.info.contains(&pedido.dominio), format!("info={}", a.info)),
         Err(e) => (false, format!("disco falhou: {e}")),
     };
     item(&mut itens, ITEM_DISCO, disco_ok, disco_ev);

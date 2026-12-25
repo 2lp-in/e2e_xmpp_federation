@@ -99,9 +99,7 @@ impl Driver for DriverFalso {
             ))),
             Estado::Provisionada => {
                 if !self.contas.insert(usuario.to_string()) {
-                    return Err(ErroDriver::Conta(format!(
-                        "conta duplicada: {usuario}"
-                    )));
+                    return Err(ErroDriver::Conta(format!("conta duplicada: {usuario}")));
                 }
                 self.registrar(format!("conta criada {usuario}"));
                 Ok(())
@@ -116,21 +114,13 @@ impl Driver for DriverFalso {
                 self.estado
             )));
         }
-        let direct = if self.capacidades.direct_tls {
-            Some(5223)
-        } else {
-            None
-        };
+        let direta = |porta: u16| self.capacidades.direct_tls.then_some(porta);
         Ok(Enderecos {
             host: "127.0.0.1".to_string(),
             c2s_starttls: Some(5222),
-            c2s_direct_tls: direct,
+            c2s_direct_tls: direta(5223),
             s2s_starttls: Some(5269),
-            s2s_direct_tls: if self.capacidades.direct_tls {
-                Some(5270)
-            } else {
-                None
-            },
+            s2s_direct_tls: direta(5270),
         })
     }
 

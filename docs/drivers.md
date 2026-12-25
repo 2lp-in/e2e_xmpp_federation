@@ -91,9 +91,15 @@ A suíte confere, nesta ordem, e nomeia cada item:
 6. `logs` — há linhas de log desde o provisionar, em
    ordem de instante.
 7. `desmontar` — a prova de desmontagem confere os três
-   fatos (processo, portas, diretório).
-8. `pos-desmontagem` — qualquer operação depois de
-   desmontar é erro nomeado, nunca sucesso.
+   fatos (processo, portas, diretório) **e o efeito**:
+   depois dela, endereços e criação de conta viram erro
+   nomeado. Prova completa sem efeito reprova neste
+   item — é o caso do driver quebrado do aceite.
+8. `pos-desmontagem` — os logs sobrevivem à desmontagem
+   e seguem coletáveis: o pacote de auditoria se monta
+   com a instância já desmontada. É a única operação
+   válida no estado `Desmontada`; todas as outras são
+   erro nomeado, nunca sucesso.
 
 O aceite do ticket pede os dois lados: o driver falso
 passa nos 8 itens; um driver cuja desmontagem não
