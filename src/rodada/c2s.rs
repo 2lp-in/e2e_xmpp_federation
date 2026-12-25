@@ -188,8 +188,9 @@ pub fn prosody() -> TrilhaResultado {
     r.passo("C5", Via::C2s, |e| {
         let alice = e.alice.as_mut().unwrap();
         e.bob.take().unwrap().sair().map_err(erro_agente)?;
-        // O servidor precisa processar o logout (corrida
-        // real, provada em rodada).
+        // O servidor precisa processar o logout antes da
+        // mensagem cair na fila offline (corrida real,
+        // provada em rodada).
         std::thread::sleep(Duration::from_millis(500));
         alice
             .enviar_mensagem("bob@alfa.test", "guardada no prosody")
@@ -452,6 +453,13 @@ pub fn burburinho() -> TrilhaResultado {
     r.passo("C5", Via::C2s, |e| {
         let alice = e.alice.as_mut().unwrap();
         e.bob.take().unwrap().sair().map_err(erro_agente)?;
+        // O servidor precisa processar o logout antes da
+        // mensagem cair na fila offline (corrida real,
+        // provada em rodada). Nota: sincronizar pela
+        // presença unavailable do bob foi tentado e
+        // mediu PIOR neste servidor (a entrega offline
+        // passou a falhar sempre) — fica o prazo, e a
+        // tentativa registrada aqui e no laudo do #10.
         std::thread::sleep(Duration::from_millis(500));
         alice
             .enviar_mensagem("bob@alfa.test", "guardada no burburinho")
