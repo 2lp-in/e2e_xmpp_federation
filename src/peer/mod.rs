@@ -166,45 +166,35 @@ impl Ligacao {
 type FluxoTlsServidor = rustls::StreamOwned<rustls::ServerConnection, TcpStream>;
 type FluxoTlsCliente = rustls::StreamOwned<rustls::ClientConnection, TcpStream>;
 
-fn dividir_servidor(tls: FluxoTlsServidor) -> (Box<dyn Read + Send>, Box<dyn Write + Send>) {
-    struct L(Arc<Mutex<FluxoTlsServidor>>);
-    impl Read for L {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().read(buf)
+/// Divide um stream TLS em leitor e escritor com donos
+/// separados sobre um Mutex compartilhado (o protocolo é
+/// lock-step; a contenção é a de uma chamada por vez).
+macro_rules! dividir_tls {
+    ($nome:ident, $tipo:ty) => {
+        fn $nome(tls: $tipo) -> (Box<dyn Read + Send>, Box<dyn Write + Send>) {
+            struct L(Arc<Mutex<$tipo>>);
+            impl Read for L {
+                fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                    self.0.lock().unwrap().read(buf)
+                }
+            }
+            struct E(Arc<Mutex<$tipo>>);
+            impl Write for E {
+                fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                    self.0.lock().unwrap().write(buf)
+                }
+                fn flush(&mut self) -> std::io::Result<()> {
+                    self.0.lock().unwrap().flush()
+                }
+            }
+            let c = Arc::new(Mutex::new(tls));
+            (Box::new(L(Arc::clone(&c))), Box::new(E(c)))
         }
-    }
-    struct E(Arc<Mutex<FluxoTlsServidor>>);
-    impl Write for E {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().write(buf)
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            self.0.lock().unwrap().flush()
-        }
-    }
-    let c = Arc::new(Mutex::new(tls));
-    (Box::new(L(Arc::clone(&c))), Box::new(E(c)))
+    };
 }
 
-fn dividir_cliente(tls: FluxoTlsCliente) -> (Box<dyn Read + Send>, Box<dyn Write + Send>) {
-    struct L(Arc<Mutex<FluxoTlsCliente>>);
-    impl Read for L {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().read(buf)
-        }
-    }
-    struct E(Arc<Mutex<FluxoTlsCliente>>);
-    impl Write for E {
-        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().write(buf)
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            self.0.lock().unwrap().flush()
-        }
-    }
-    let c = Arc::new(Mutex::new(tls));
-    (Box::new(L(Arc::clone(&c))), Box::new(E(c)))
-}
+dividir_tls!(dividir_servidor, FluxoTlsServidor);
+dividir_tls!(dividir_cliente, FluxoTlsCliente);
 
 fn provedor() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
