@@ -125,3 +125,14 @@ régua dos drivers, sem alteração.
   como colunas novas desta mesma matriz.
 - Agendamento de rodadas: fora (decisão posterior, no
   corpo do ticket).
+
+## Estado entregue (ph9 do #10)
+
+O runner e a biblioteca `rodada` estão na main: as
+trilhas de contrato, c2s e s2s rodam pelo binário e
+pelos testes com o mesmo placar em matriz, e a rodada
+real das duas trilhas c2s passa no head (76/76 testes).
+A mutação do diff foi avaliada na fatia
+`rodada/mod.rs` + `rodada/contrato.rs`; o restante
+(binário e roteiros) e os escapados nomeados moram no
+ticket #28. A primeira rodada nesta régua é o #11.
