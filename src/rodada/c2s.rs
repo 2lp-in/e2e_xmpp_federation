@@ -1,0 +1,578 @@
+//! As trilhas c2s da coreografia: os roteiros C1–C8
+//! contra Prosody e Burburinho descartáveis. Cada
+//! roteiro é a tradução fiel da rodada que vivia no
+//! teste do driver (mesmas adaptações medidas contra o
+//! servidor real — presença antes do roster no Prosody,
+//! tentativas registradas no Burburinho), devolvendo
+//! uma célula por função em vez de pânico por asserção.
+
+use super::{Celula, Resultado, Roteiro, TrilhaResultado, Via};
+use crate::agente::{Agente, ConfigConexao, ErroAgente};
+use crate::burburinho::BurburinhoDriver;
+use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
+use crate::prosody::ProsodyDriver;
+use std::time::Duration;
+
+const SENHA: &str = "senha-de-bancada";
+const DOMINIO: &str = "alfa.test";
+
+fn pedido(direct_tls: bool) -> Pedido {
+    Pedido {
+        dominio: DOMINIO.to_string(),
+        cenario: CenarioCertificado::CaBancada,
+        capacidades: Capacidades {
+            mam: true,
+            carbons: true,
+            stream_management: true,
+            dialback: true,
+            websocket: false,
+            direct_tls,
+        },
+    }
+}
+
+fn cfg(
+    porta: u16,
+    ca_der: Vec<u8>,
+    usuario: &str,
+    recurso: &str,
+    sm: bool,
+    segundos: u64,
+) -> ConfigConexao {
+    ConfigConexao {
+        host: "127.0.0.1".to_string(),
+        porta,
+        dominio: DOMINIO.to_string(),
+        usuario: usuario.to_string(),
+        senha: SENHA.to_string(),
+        recurso: recurso.to_string(),
+        ca_der,
+        sm,
+        timeout: Duration::from_secs(segundos),
+    }
+}
+
+fn erro_agente(e: ErroAgente) -> String {
+    format!("{e:?}")
+}
+
+/// O encerramento comum dos roteiros c2s: sai das
+/// sessões que existirem, desmonta e devolve o
+/// resultado da trilha. Prova de desmontagem
+/// incompleta vira uma célula de falha própria — a
+/// desmontagem é parte do contrato da rodada.
+fn encerrar<S>(
+    mut r: Roteiro<S>,
+    nome: &str,
+    sut: String,
+    logs: Vec<crate::driver::LinhaLog>,
+    prova: Result<crate::driver::ProvaDesmontagem, crate::driver::ErroDriver>,
+) -> TrilhaResultado {
+    let (desmontagem, prova_falha) = match &prova {
+        Ok(p) => (
+            Some(format!("{p:?}")),
+            if p.completa() {
+                None
+            } else {
+                Some(format!("prova de desmontagem incompleta: {p:?}"))
+            },
+        ),
+        Err(e) => (None, Some(format!("desmontar falhou: {e:?}"))),
+    };
+    if let Some(f) = prova_falha {
+        r.celulas.push(Celula::falha("desmontar", Via::Contrato, f));
+    }
+    TrilhaResultado {
+        nome: nome.to_string(),
+        sut,
+        celulas: r.celulas,
+        logs,
+        disco: None,
+        desmontagem,
+    }
+}
+
+// ———————————————————————————————— Prosody ————————————————————————————————
+
+struct EstadoProsody {
+    d: ProsodyDriver,
+    alice: Option<Agente>,
+    bob: Option<Agente>,
+}
+
+impl EstadoProsody {
+    fn cfg(&self, usuario: &str, recurso: &str, sm: bool) -> ConfigConexao {
+        let e = self.d.enderecos().expect("enderecos");
+        cfg(
+            e.c2s_starttls.expect("porta c2s"),
+            self.d.ca_der(),
+            usuario,
+            recurso,
+            sm,
+            10,
+        )
+    }
+}
+
+pub fn prosody() -> TrilhaResultado {
+    let mut d = ProsodyDriver::novo();
+    let setup = d
+        .provisionar(&pedido(false))
+        .and_then(|_| d.criar_conta("alice", SENHA))
+        .and_then(|_| d.criar_conta("bob", SENHA));
+    let mut r = Roteiro::novo(EstadoProsody {
+        d,
+        alice: None,
+        bob: None,
+    });
+    if let Err(e) = setup {
+        r.passo("C1", Via::C2s, move |_| Err(format!("setup: {e:?}")));
+        // Os passos seguintes viram NaoExecutado pelo
+        // motor; o encerramento desmonta o que houver.
+        for f in ["C3", "C4", "C5", "C6", "C7", "C8", "C2"] {
+            r.passo(f, Via::C2s, |_| Ok(String::new()));
+        }
+        let logs = r.estado.d.coletar_logs().unwrap_or_default();
+        let prova = r.estado.d.desmontar();
+        return encerrar(r, "c2s:prosody", "Prosody 0.12.4-1build3 (pinado)".into(), logs, prova);
+    }
+
+    r.passo("C1", Via::C2s, |e| {
+        let alice = Agente::conectar_starttls(&e.cfg("alice", "celular", false))
+            .map_err(erro_agente)?;
+        let bob =
+            Agente::conectar_starttls(&e.cfg("bob", "celular", false)).map_err(erro_agente)?;
+        e.alice = Some(alice);
+        e.bob = Some(bob);
+        Ok("login STARTTLS (SCRAM-SHA-256) das duas pontas".to_string())
+    });
+
+    r.passo("C3", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        let bob = e.bob.as_mut().unwrap();
+        // Presença inicial antes do roster: é ela que
+        // destrava a entrega dos pedidos de assinatura
+        // no Prosody.
+        alice.anunciar_presenca().map_err(erro_agente)?;
+        bob.anunciar_presenca().map_err(erro_agente)?;
+        alice.adicionar_roster("bob@alfa.test").map_err(erro_agente)?;
+        bob.esperar_assinatura_de("alice@alfa.test")
+            .map_err(erro_agente)?;
+        bob.aprovar_assinatura("alice@alfa.test")
+            .map_err(erro_agente)?;
+        alice
+            .esperar_assinatura_de("bob@alfa.test")
+            .map_err(erro_agente)?;
+        alice
+            .aprovar_assinatura("bob@alfa.test")
+            .map_err(erro_agente)?;
+        // O reanúncio é o que o Prosody entrega pro novo
+        // assinante.
+        alice.anunciar_presenca().map_err(erro_agente)?;
+        bob.esperar_presenca("alice@alfa.test", None)
+            .map_err(erro_agente)?;
+        Ok("roster mútuo em both; presença entregue ao assinante".to_string())
+    });
+
+    r.passo("C4", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        let bob = e.bob.as_mut().unwrap();
+        alice
+            .enviar_mensagem("bob@alfa.test", "rodada prosody um")
+            .map_err(erro_agente)?;
+        bob.esperar_mensagem("alice@alfa.test", "rodada prosody um")
+            .map_err(erro_agente)?;
+        Ok("mensagem ao vivo alice → bob".to_string())
+    });
+
+    r.passo("C5", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        e.bob.take().unwrap().sair().map_err(erro_agente)?;
+        // O servidor precisa processar o logout (corrida
+        // real, provada em rodada).
+        std::thread::sleep(Duration::from_millis(500));
+        alice
+            .enviar_mensagem("bob@alfa.test", "guardada no prosody")
+            .map_err(erro_agente)?;
+        let mut bob = Agente::conectar_starttls(&e.cfg("bob", "celular", false))
+            .map_err(erro_agente)?;
+        bob.anunciar_presenca().map_err(erro_agente)?;
+        bob.esperar_mensagem("alice@alfa.test", "guardada no prosody")
+            .map_err(erro_agente)?;
+        e.bob = Some(bob);
+        Ok("bob saiu, recebeu da fila offline ao voltar".to_string())
+    });
+
+    r.passo("C6", Via::C2s, |e| {
+        let bob = e.bob.as_mut().unwrap();
+        let arq = bob.consultar_arquivo("alice@alfa.test").map_err(erro_agente)?;
+        if arq.contagem >= 1
+            && arq
+                .resultados
+                .iter()
+                .any(|x| x.contains("rodada prosody um"))
+        {
+            Ok(format!("MAM responde com a conversa ({} resultados)", arq.contagem))
+        } else {
+            Err(format!("MAM sem a mensagem: {arq:?}"))
+        }
+    });
+
+    r.passo("C7", Via::C2s, |e| {
+        let mut alice2 = Agente::conectar_starttls(&e.cfg("alice", "tablet", false))
+            .map_err(erro_agente)?;
+        alice2.ligar_carbons().map_err(erro_agente)?;
+        // O Prosody só carbon-copia pros recursos fora
+        // da prioridade máxima.
+        alice2
+            .anunciar_presenca_prioridade(-1)
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
+            .map_err(erro_agente)?;
+        alice2
+            .esperar_carbon("copia pra familia")
+            .map_err(erro_agente)?;
+        alice2.sair().map_err(erro_agente)?;
+        Ok("cópia received no segundo recurso (prioridade −1)".to_string())
+    });
+
+    r.passo("C8", Via::C2s, |e| {
+        let mut sm =
+            Agente::conectar_starttls(&e.cfg("alice", "sm", true)).map_err(erro_agente)?;
+        let previd = sm.previd().expect("previd").to_string();
+        let bob = e.bob.as_mut().unwrap();
+        bob.enviar_mensagem("alice@alfa.test/sm", "sobrevive a queda")
+            .map_err(erro_agente)?;
+        sm.esperar_mensagem("bob@alfa.test", "sobrevive a queda")
+            .map_err(erro_agente)?;
+        sm.confirmar_ate(1).map_err(erro_agente)?;
+        sm.derrubar_sem_adeus();
+        // O servidor precisa notar a queda pra hibernar.
+        std::thread::sleep(Duration::from_millis(600));
+        let retomada = Agente::retomar(&e.cfg("alice", "sm", true), &previd, 1)
+            .map_err(erro_agente)?;
+        if retomada.stanzas_reenviadas().is_empty() {
+            Ok("retomada com h=1: nada reenviado, como confirmado".to_string())
+        } else {
+            Err(format!(
+                "reenviou o que estava confirmado: {:?}",
+                retomada.stanzas_reenviadas()
+            ))
+        }
+    });
+
+    r.passo("C2", Via::C2s, |e| {
+        let end = e.d.enderecos().map_err(|err| format!("{err:?}"))?;
+        let mut c = e.cfg("alice", "direto", false);
+        c.porta = end.c2s_direct_tls.ok_or("sem porta de TLS direto")?;
+        let mut direta = Agente::conectar_tls_direto(&c).map_err(erro_agente)?;
+        direta.sair().map_err(erro_agente)?;
+        Ok("login por Direct TLS (legacy_ssl)".to_string())
+    });
+
+    if let Some(a) = r.estado.alice.as_mut() {
+        let _ = a.sair();
+    }
+    if let Some(b) = r.estado.bob.as_mut() {
+        let _ = b.sair();
+    }
+    let logs = r.estado.d.coletar_logs().unwrap_or_default();
+    let prova = r.estado.d.desmontar();
+    encerrar(r, "c2s:prosody", "Prosody 0.12.4-1build3 (pinado)".into(), logs, prova)
+}
+
+// ———————————————————————————————— Burburinho ————————————————————————————————
+
+struct EstadoBurburinho {
+    d: BurburinhoDriver,
+    alice: Option<Agente>,
+    bob: Option<Agente>,
+    tentativas_c1: String,
+    tentativas_c8: u32,
+}
+
+impl EstadoBurburinho {
+    fn cfg(&self, usuario: &str, recurso: &str, sm: bool, segundos: u64) -> ConfigConexao {
+        let e = self.d.enderecos().expect("enderecos");
+        cfg(
+            e.c2s_starttls.expect("porta c2s"),
+            self.d.ca_der(),
+            usuario,
+            recurso,
+            sm,
+            segundos,
+        )
+    }
+
+    /// A conexão STARTTLS com a régua do burburinho#65:
+    /// repete só a falha de handshake (EOF de subida),
+    /// e devolve o número de tentativas pra evidência.
+    fn conectar(
+        &self,
+        usuario: &str,
+        recurso: &str,
+        sm: bool,
+        segundos: u64,
+    ) -> Result<(Agente, u32), String> {
+        let mut tentativas = 0;
+        loop {
+            tentativas += 1;
+            match Agente::conectar_starttls(&self.cfg(usuario, recurso, sm, segundos)) {
+                Ok(a) => return Ok((a, tentativas)),
+                Err(e)
+                    if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "conectar {usuario}/{recurso} (tentativa {tentativas}): {e}"
+                    ));
+                }
+            }
+        }
+    }
+
+    fn retomar(&self, previd: &str, h: u64) -> Result<(Agente, u32), String> {
+        let mut tentativas = 0;
+        loop {
+            tentativas += 1;
+            match Agente::retomar(&self.cfg("alice", "sm", true, 10), previd, h) {
+                Ok(a) => return Ok((a, tentativas)),
+                Err(e)
+                    if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "retomar alice/sm (tentativa {tentativas}): {e}"
+                    ));
+                }
+            }
+        }
+    }
+}
+
+pub fn burburinho() -> TrilhaResultado {
+    let mut d = BurburinhoDriver::novo();
+    let setup = d
+        .provisionar(&pedido(true))
+        .and_then(|_| d.criar_conta("alice", SENHA))
+        .and_then(|_| d.criar_conta("bob", SENHA))
+        .and_then(|_| d.criar_conta("carol", SENHA));
+    let commit = d
+        .commit_sob_teste()
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| "desconhecido".to_string());
+    let sut = format!("Burburinho (commit {commit})");
+    let mut r = Roteiro::novo(EstadoBurburinho {
+        d,
+        alice: None,
+        bob: None,
+        tentativas_c1: String::new(),
+        tentativas_c8: 0,
+    });
+    if let Err(e) = setup {
+        r.passo("C1", Via::C2s, move |_| Err(format!("setup: {e:?}")));
+        for f in ["C3", "C4", "C5", "C6", "C7", "C8", "C2"] {
+            r.passo(f, Via::C2s, |_| Ok(String::new()));
+        }
+        let logs = r.estado.d.coletar_logs().unwrap_or_default();
+        let prova = r.estado.d.desmontar();
+        return encerrar(r, "c2s:burburinho", sut, logs, prova);
+    }
+
+    r.passo("C1", Via::C2s, |e| {
+        let (alice, ta) = e.conectar("alice", "celular", false, 10)?;
+        let (bob, tb) = e.conectar("bob", "celular", false, 10)?;
+        e.tentativas_c1 = format!(
+            "alice={ta} tentativa(s), bob={tb} tentativa(s) — tentativas à mostra pela corrida do burburinho#65"
+        );
+        e.alice = Some(alice);
+        e.bob = Some(bob);
+        Ok(e.tentativas_c1.clone())
+    });
+
+    r.passo("C3", Via::C2s, |e| {
+        {
+            let alice = e.alice.as_mut().unwrap();
+            let bob = e.bob.as_mut().unwrap();
+            alice.anunciar_presenca().map_err(erro_agente)?;
+            bob.anunciar_presenca().map_err(erro_agente)?;
+            alice.adicionar_roster("bob@alfa.test").map_err(erro_agente)?;
+            bob.esperar_assinatura_de("alice@alfa.test")
+                .map_err(erro_agente)?;
+            bob.aprovar_assinatura("alice@alfa.test")
+                .map_err(erro_agente)?;
+            alice
+                .esperar_assinatura_de("bob@alfa.test")
+                .map_err(erro_agente)?;
+            alice
+                .aprovar_assinatura("bob@alfa.test")
+                .map_err(erro_agente)?;
+            alice.anunciar_presenca().map_err(erro_agente)?;
+            bob.esperar_presenca("alice@alfa.test", None)
+                .map_err(erro_agente)?;
+        }
+        // Segunda metade: presença não vaza pra quem não
+        // assina (a carol espera no prazo curto e não
+        // recebe nada).
+        let (mut carol, _) = e.conectar("carol", "celular", false, 3)?;
+        carol.anunciar_presenca().map_err(erro_agente)?;
+        e.alice
+            .as_mut()
+            .unwrap()
+            .anunciar_presenca()
+            .map_err(erro_agente)?;
+        if carol.esperar_presenca("alice@alfa.test", None).is_ok() {
+            return Err("presença da alice vazou pra carol, que não assina".to_string());
+        }
+        carol.sair().map_err(erro_agente)?;
+        Ok("roster mútuo em both; presença não vaza pra não-assinante".to_string())
+    });
+
+    r.passo("C4", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        let bob = e.bob.as_mut().unwrap();
+        alice
+            .enviar_mensagem("bob@alfa.test", "rodada burburinho um")
+            .map_err(erro_agente)?;
+        bob.esperar_mensagem("alice@alfa.test", "rodada burburinho um")
+            .map_err(erro_agente)?;
+        bob.enviar_mensagem("alice@alfa.test", "resposta da rodada um")
+            .map_err(erro_agente)?;
+        alice
+            .esperar_mensagem("bob@alfa.test", "resposta da rodada um")
+            .map_err(erro_agente)?;
+        Ok("mensagem ida e volta ao vivo".to_string())
+    });
+
+    r.passo("C5", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        e.bob.take().unwrap().sair().map_err(erro_agente)?;
+        std::thread::sleep(Duration::from_millis(500));
+        alice
+            .enviar_mensagem("bob@alfa.test", "guardada no burburinho")
+            .map_err(erro_agente)?;
+        let (mut bob, _) = e.conectar("bob", "celular", false, 10)?;
+        bob.anunciar_presenca().map_err(erro_agente)?;
+        bob.esperar_mensagem("alice@alfa.test", "guardada no burburinho")
+            .map_err(erro_agente)?;
+        e.bob = Some(bob);
+        Ok("bob saiu, recebeu da fila offline ao voltar".to_string())
+    });
+
+    r.passo("C6", Via::C2s, |e| {
+        let bob = e.bob.as_mut().unwrap();
+        let arq = bob.consultar_arquivo("alice@alfa.test").map_err(erro_agente)?;
+        if arq.contagem >= 1
+            && arq
+                .resultados
+                .iter()
+                .any(|x| x.contains("rodada burburinho um"))
+        {
+            Ok(format!("MAM responde com a conversa ({} resultados)", arq.contagem))
+        } else {
+            Err(format!("MAM sem a mensagem: {arq:?}"))
+        }
+    });
+
+    // C7 com a guarda do burburinho#68: a cópia `sent`
+    // tem que chegar; a de chegada é a divergência
+    // nomeada — original no recurso de prioridade −1,
+    // sem `received`. Qualquer outra forma é falha.
+    r.passo_com_resultado("C7", Via::C2s, |e| {
+        let (mut alice2, _) = e.conectar("alice", "tablet", false, 10)?;
+        alice2.ligar_carbons().map_err(erro_agente)?;
+        alice2
+            .anunciar_presenca_prioridade(-1)
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
+            .map_err(erro_agente)?;
+        // A forma divergente exata: o tablet recebe o
+        // ORIGINAL…
+        alice2
+            .esperar_mensagem("bob@alfa.test", "copia pra familia")
+            .map_err(|err| {
+                format!(
+                    "guarda do burburinho#68: o tablet não recebeu o ORIGINAL da mensagem de bare: {err:?}"
+                )
+            })?;
+        // …e não recebe a cópia `received`.
+        if alice2.esperar_carbon("copia pra familia").is_ok() {
+            return Err(
+                "guarda do burburinho#68: o tablet recebeu a cópia received — a divergência mudou, revisar o C7"
+                    .to_string(),
+            );
+        }
+        // A cópia `sent` funciona e segue cobrada.
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .enviar_mensagem("bob@alfa.test", "saindo com copia")
+            .map_err(erro_agente)?;
+        alice2
+            .esperar_carbon("saindo com copia")
+            .map_err(erro_agente)?;
+        alice2.sair().map_err(erro_agente)?;
+        Ok((
+            Resultado::Divergencia {
+                ticket: "burburinho#68",
+                detalhe: "C7-chegada: original entregue ao recurso de prioridade −1, sem cópia received (desenho documentado dele, contra RFC 6121 §8.5.2.1.1 e a coreografia C7); a cópia sent chega".to_string(),
+            },
+            "sent ok; chegada na forma divergente do burburinho#68".to_string(),
+        ))
+    });
+
+    r.passo("C8", Via::C2s, |e| {
+        let (mut sm, _) = e.conectar("alice", "sm", true, 10)?;
+        let previd = sm.previd().expect("previd").to_string();
+        let bob = e.bob.as_mut().unwrap();
+        bob.enviar_mensagem("alice@alfa.test/sm", "primeira da queda")
+            .map_err(erro_agente)?;
+        sm.esperar_mensagem("bob@alfa.test", "primeira da queda")
+            .map_err(erro_agente)?;
+        bob.enviar_mensagem("alice@alfa.test/sm", "segunda da queda")
+            .map_err(erro_agente)?;
+        // Recebe a segunda de verdade antes de confirmar
+        // só a primeira (a corrida medida no #9).
+        sm.esperar_mensagem("bob@alfa.test", "segunda da queda")
+            .map_err(erro_agente)?;
+        sm.confirmar_ate(1).map_err(erro_agente)?;
+        sm.derrubar_sem_adeus();
+        std::thread::sleep(Duration::from_millis(600));
+        let (retomada, tentativas) = e.retomar(&previd, 1)?;
+        e.tentativas_c8 = tentativas;
+        let reenviadas = retomada.stanzas_reenviadas();
+        if reenviadas.iter().any(|s| s.contains("segunda da queda"))
+            && !reenviadas.iter().any(|s| s.contains("primeira da queda"))
+        {
+            Ok(format!(
+                "retomada reenvia só a não confirmada (retomada em {tentativas} tentativa(s))"
+            ))
+        } else {
+            Err(format!("reenviadas erradas: {reenviadas:?}"))
+        }
+    });
+
+    r.passo("C2", Via::C2s, |e| {
+        let end = e.d.enderecos().map_err(|err| format!("{err:?}"))?;
+        let mut c = e.cfg("alice", "direto", false, 10);
+        c.porta = end.c2s_direct_tls.ok_or("sem porta de TLS direto")?;
+        let mut direta = Agente::conectar_tls_direto(&c).map_err(erro_agente)?;
+        direta.sair().map_err(erro_agente)?;
+        Ok("login por Direct TLS".to_string())
+    });
+
+    if let Some(a) = r.estado.alice.as_mut() {
+        let _ = a.sair();
+    }
+    if let Some(b) = r.estado.bob.as_mut() {
+        let _ = b.sair();
+    }
+    let logs = r.estado.d.coletar_logs().unwrap_or_default();
+    let prova = r.estado.d.desmontar();
+    encerrar(r, "c2s:burburinho", sut, logs, prova)
+}

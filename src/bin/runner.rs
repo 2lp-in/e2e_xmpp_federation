@@ -1,0 +1,143 @@
+//! O comando único do instrumento (ticket #10):
+//! seleciona as trilhas, roda a rodada, desmonta tudo
+//! e deixa o pacote de auditoria em matriz em
+//! `docs/sessions/<data>-<id>/`. O desenho mora em
+//! `docs/runner.md`.
+//!
+//! Uso:
+//!   runner [--trilha <trilha>]... [--saida <dir>]
+//!          [--data <AAAA-MM-DD>] [--id <id>]
+//!
+//! Trilhas: contrato:falso, c2s:prosody,
+//! c2s:burburinho, s2s:prosody, s2s:burburinho.
+//! Sem --trilha: contrato:falso (demonstração sem
+//! servidor). Código de saída: 0 sem falha, 1 com
+//! falha (a rodada para nela), 2 erro de uso.
+
+use e2e_xmpp_federation::rodada::{Trilha, escrever_pacote, executar_rodada, placar_matriz};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn uso() -> ExitCode {
+    eprintln!(
+        "uso: runner [--trilha <contrato:falso|c2s:prosody|c2s:burburinho|s2s:prosody|s2s:burburinho>]... [--saida <dir>] [--data <AAAA-MM-DD>] [--id <id>]"
+    );
+    ExitCode::from(2)
+}
+
+/// A data de hoje em UTC, sem dependência de relógio
+/// de parede formatado: dias desde a epoch → data
+/// civil (algoritmo de Howard Hinnant).
+fn hoje_e_id() -> (String, String) {
+    let agora = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let dias = (agora.as_secs() / 86_400) as i64;
+    let segundos = agora.as_secs() % 86_400;
+    let z = dias + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let ano = if m <= 2 { y + 1 } else { y };
+    (
+        format!("{ano:04}-{m:02}-{d:02}"),
+        format!(
+            "{:02}{:02}{:02}",
+            segundos / 3600,
+            (segundos % 3600) / 60,
+            segundos % 60
+        ),
+    )
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut trilhas: Vec<Trilha> = Vec::new();
+    let mut saida = PathBuf::from("docs/sessions");
+    let (hoje, id_auto) = hoje_e_id();
+    let mut data = hoje;
+    let mut id = id_auto;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--trilha" => {
+                i += 1;
+                let Some(valor) = args.get(i) else {
+                    return uso();
+                };
+                let trilha = match valor.as_str() {
+                    "contrato:falso" => Trilha::ContratoFalso,
+                    "c2s:prosody" => Trilha::C2sProsody,
+                    "c2s:burburinho" => Trilha::C2sBurburinho,
+                    "s2s:prosody" => Trilha::S2sProsody,
+                    "s2s:burburinho" => Trilha::S2sBurburinho,
+                    outro => {
+                        eprintln!("trilha desconhecida: {outro}");
+                        return uso();
+                    }
+                };
+                trilhas.push(trilha);
+            }
+            "--saida" => {
+                i += 1;
+                let Some(valor) = args.get(i) else {
+                    return uso();
+                };
+                saida = PathBuf::from(valor);
+            }
+            "--data" => {
+                i += 1;
+                let Some(valor) = args.get(i) else {
+                    return uso();
+                };
+                data = valor.clone();
+            }
+            "--id" => {
+                i += 1;
+                let Some(valor) = args.get(i) else {
+                    return uso();
+                };
+                id = valor.clone();
+            }
+            "--help" | "-h" => {
+                return uso();
+            }
+            outro => {
+                eprintln!("argumento desconhecido: {outro}");
+                return uso();
+            }
+        }
+        i += 1;
+    }
+    if trilhas.is_empty() {
+        trilhas.push(Trilha::ContratoFalso);
+    }
+    let comando = format!(
+        "runner {}",
+        trilhas
+            .iter()
+            .map(|t| format!("--trilha {}", t.nome()))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    let rodada = executar_rodada(trilhas);
+    match escrever_pacote(&rodada, &saida, &data, &id, &comando) {
+        Ok(pacote) => {
+            println!("pacote: {}", pacote.display());
+            println!("{}", placar_matriz(&rodada));
+            if let Some((trilha, funcao)) = &rodada.parada {
+                println!("rodada parada na trilha {trilha}, função {funcao}");
+            }
+            ExitCode::from(rodada.codigo_saida() as u8)
+        }
+        Err(e) => {
+            eprintln!("escrever o pacote falhou: {e}");
+            ExitCode::from(2)
+        }
+    }
+}

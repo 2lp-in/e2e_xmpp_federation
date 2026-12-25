@@ -1,0 +1,481 @@
+//! O runner do instrumento (ticket #10): a coreografia
+//! como biblioteca, a orquestração das trilhas e o
+//! pacote de auditoria em matriz (trilhas × funções).
+//! O desenho mora em `docs/runner.md`; a régua é a
+//! SPEC-001 e a diretriz de matriz da Lumen
+//! (2026-12-25).
+
+pub mod c2s;
+pub mod contrato;
+pub mod s2s;
+
+use crate::driver::{Driver, LinhaLog, Pedido};
+use crate::falso::DriverFalso;
+use std::path::{Path, PathBuf};
+
+/// A via de uma função na matriz: a célula carrega a
+/// via pra matriz consolidar c2s e s2s sem ambiguidade.
+/// A trilha de contrato roda no driver, sem fio — a via
+/// dela é o próprio contrato.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    C2s,
+    S2s,
+    Contrato,
+}
+
+impl Via {
+    pub fn rotulo(&self) -> &'static str {
+        match self {
+            Via::C2s => "c2s",
+            Via::S2s => "s2s",
+            Via::Contrato => "contrato",
+        }
+    }
+}
+
+/// O resultado de uma função numa trilha.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resultado {
+    Passa,
+    Falha(String),
+    /// Divergência conhecida, ticketada no repo dono do
+    /// defeito, com a guarda que a mantém nomeada: não
+    /// é verde, não é vermelho novo — é fato registrado.
+    Divergencia {
+        ticket: &'static str,
+        detalhe: String,
+    },
+    /// A capacidade não está no manifesto declarado do
+    /// driver: a rodada não cobra o que não foi
+    /// anunciado, e registra a declaração.
+    NaoSuportado(String),
+    /// A rodada parou antes (primeira falha) ou a
+    /// função não foi alcançada.
+    NaoExecutado,
+}
+
+impl Resultado {
+    pub fn rotulo(&self) -> String {
+        match self {
+            Resultado::Passa => "passa".to_string(),
+            Resultado::Falha(_) => "falha".to_string(),
+            Resultado::Divergencia { ticket, .. } => {
+                format!("divergência nomeada ({ticket})")
+            }
+            Resultado::NaoSuportado(_) => "não suportado (declarado)".to_string(),
+            Resultado::NaoExecutado => "não executado".to_string(),
+        }
+    }
+
+    pub fn detalhe(&self) -> Option<&str> {
+        match self {
+            Resultado::Falha(e) => Some(e),
+            Resultado::Divergencia { detalhe, .. } => Some(detalhe),
+            Resultado::NaoSuportado(d) => Some(d),
+            _ => None,
+        }
+    }
+}
+
+/// Uma célula da matriz: a função, a via e o resultado
+/// (com a evidência quando passa — tentativa, caminho,
+/// stanza — e sempre quando não passa).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Celula {
+    pub funcao: &'static str,
+    pub via: Via,
+    pub resultado: Resultado,
+    pub evidencia: String,
+}
+
+impl Celula {
+    pub fn passa(funcao: &'static str, via: Via, evidencia: impl Into<String>) -> Self {
+        Celula {
+            funcao,
+            via,
+            resultado: Resultado::Passa,
+            evidencia: evidencia.into(),
+        }
+    }
+
+    pub fn falha(funcao: &'static str, via: Via, erro: impl Into<String>) -> Self {
+        let e = erro.into();
+        Celula {
+            funcao,
+            via,
+            resultado: Resultado::Falha(e.clone()),
+            evidencia: e,
+        }
+    }
+
+    pub fn nao_executada(funcao: &'static str, via: Via) -> Self {
+        Celula {
+            funcao,
+            via,
+            resultado: Resultado::NaoExecutado,
+            evidencia: String::new(),
+        }
+    }
+}
+
+/// O resultado de uma trilha inteira: as células na
+/// ordem da coreografia, e os artefatos que o pacote
+/// guarda (logs, disco cru, prova de desmontagem).
+#[derive(Debug, Clone)]
+pub struct TrilhaResultado {
+    pub nome: String,
+    /// O que rodou, em linguagem de pacote: nome e
+    /// versão/commit do SUT.
+    pub sut: String,
+    pub celulas: Vec<Celula>,
+    pub logs: Vec<LinhaLog>,
+    pub disco: Option<String>,
+    pub desmontagem: Option<String>,
+}
+
+impl TrilhaResultado {
+    pub fn celula(&self, funcao: &str) -> Option<&Celula> {
+        self.celulas.iter().find(|c| c.funcao == funcao)
+    }
+
+    pub fn tem_falha(&self) -> bool {
+        self.celulas
+            .iter()
+            .any(|c| matches!(c.resultado, Resultado::Falha(_)))
+    }
+
+    pub fn primeira_falha(&self) -> Option<&'static str> {
+        self.celulas
+            .iter()
+            .find(|c| matches!(c.resultado, Resultado::Falha(_)))
+            .map(|c| c.funcao)
+    }
+}
+
+/// A rodada: as trilhas executadas, na ordem pedida, e
+/// a parada (trilha, função) quando a primeira falha
+/// encerrou a rodada.
+#[derive(Debug, Clone)]
+pub struct Rodada {
+    pub trilhas: Vec<TrilhaResultado>,
+    pub parada: Option<(String, &'static str)>,
+}
+
+impl Rodada {
+    pub fn tem_falha(&self) -> bool {
+        self.parada.is_some()
+            || self
+                .trilhas
+                .iter()
+                .any(|t| t.tem_falha())
+    }
+
+    pub fn codigo_saida(&self) -> i32 {
+        if self.tem_falha() {
+            1
+        } else {
+            0
+        }
+    }
+
+    pub fn trilha(&self, nome: &str) -> Option<&TrilhaResultado> {
+        self.trilhas.iter().find(|t| t.nome == nome)
+    }
+}
+
+/// Uma trilha pedida. As de contrato aceitam qualquer
+/// driver (é a porta da demonstração com o falso e da
+/// injeção de falha nos testes); as de coreografia são
+/// as dos SUTs reais da bancada.
+pub enum Trilha {
+    ContratoFalso,
+    Contrato {
+        nome: String,
+        driver: Box<dyn Driver>,
+        pedido: Pedido,
+        divergencia_disco: Option<&'static str>,
+    },
+    C2sProsody,
+    C2sBurburinho,
+    S2sProsody,
+    S2sBurburinho,
+}
+
+impl Trilha {
+    pub fn nome(&self) -> String {
+        match self {
+            Trilha::ContratoFalso => "contrato:falso".to_string(),
+            Trilha::Contrato { nome, .. } => nome.clone(),
+            Trilha::C2sProsody => "c2s:prosody".to_string(),
+            Trilha::C2sBurburinho => "c2s:burburinho".to_string(),
+            Trilha::S2sProsody => "s2s:prosody".to_string(),
+            Trilha::S2sBurburinho => "s2s:burburinho".to_string(),
+        }
+    }
+}
+
+/// O motor de passos de um roteiro: roda os passos na
+/// ordem; na primeira falha, os restantes viram
+/// `NaoExecutado` sem rodar. O estado é o do roteiro
+/// (driver, agentes, sessões) — cada passo é um fecho
+/// sobre ele.
+pub struct Roteiro<S> {
+    pub estado: S,
+    pub celulas: Vec<Celula>,
+    parou: bool,
+}
+
+impl<S> Roteiro<S> {
+    pub fn novo(estado: S) -> Self {
+        Roteiro {
+            estado,
+            celulas: Vec::new(),
+            parou: false,
+        }
+    }
+
+    /// Um passo comum: `Ok(evidência)` vira `Passa`,
+    /// `Err(e)` vira `Falha` e para o roteiro.
+    pub fn passo(
+        &mut self,
+        funcao: &'static str,
+        via: Via,
+        f: impl FnOnce(&mut S) -> Result<String, String>,
+    ) {
+        if self.parou {
+            self.celulas.push(Celula::nao_executada(funcao, via));
+            return;
+        }
+        match f(&mut self.estado) {
+            Ok(ev) => self.celulas.push(Celula::passa(funcao, via, ev)),
+            Err(e) => {
+                self.celulas.push(Celula::falha(funcao, via, e));
+                self.parou = true;
+            }
+        }
+    }
+
+    /// Um passo que pode devolver divergência nomeada:
+    /// `Ok(resultado)` registra o resultado como veio
+    /// (passa ou divergência); `Err(e)` é falha e para.
+    pub fn passo_com_resultado(
+        &mut self,
+        funcao: &'static str,
+        via: Via,
+        f: impl FnOnce(&mut S) -> Result<(Resultado, String), String>,
+    ) {
+        if self.parou {
+            self.celulas.push(Celula::nao_executada(funcao, via));
+            return;
+        }
+        match f(&mut self.estado) {
+            Ok((resultado, evidencia)) => self.celulas.push(Celula {
+                funcao,
+                via,
+                resultado,
+                evidencia,
+            }),
+            Err(e) => {
+                self.celulas.push(Celula::falha(funcao, via, e));
+                self.parou = true;
+            }
+        }
+    }
+
+    pub fn parou(&self) -> bool {
+        self.parou
+    }
+}
+
+/// Executa as trilhas na ordem pedida, consumindo a
+/// seleção (a trilha de contrato carrega o driver dela).
+/// Para na primeira trilha com falha: as seguintes nem
+/// começam, e a parada fica registrada na rodada.
+pub fn executar_rodada(trilhas: Vec<Trilha>) -> Rodada {
+    let mut executadas = Vec::new();
+    let mut parada = None;
+    for trilha in trilhas {
+        let resultado = match trilha {
+            Trilha::ContratoFalso => contrato::executar_contrato(
+                "contrato:falso",
+                Box::new(DriverFalso::new()),
+                &contrato::pedido_padrao(),
+                None,
+                "driver falso (referência do contrato, em memória)",
+            ),
+            Trilha::Contrato {
+                nome,
+                driver,
+                pedido,
+                divergencia_disco,
+            } => contrato::executar_contrato(
+                &nome,
+                driver,
+                &pedido,
+                divergencia_disco,
+                "driver sob medida",
+            ),
+            Trilha::C2sProsody => c2s::prosody(),
+            Trilha::C2sBurburinho => c2s::burburinho(),
+            Trilha::S2sProsody => s2s::prosody(),
+            Trilha::S2sBurburinho => s2s::burburinho(),
+        };
+        if let Some(funcao) = resultado.primeira_falha() {
+            parada = Some((resultado.nome.clone(), funcao));
+            executadas.push(resultado);
+            break;
+        }
+        executadas.push(resultado);
+    }
+    Rodada {
+        trilhas: executadas,
+        parada,
+    }
+}
+
+/// A ordem canônica das funções na matriz: itens do
+/// contrato, coreografia c2s, coreografia s2s.
+const ORDEM_FUNCOES: &[&str] = &[
+    "capacidades-declaradas",
+    "provisionar",
+    "enderecos",
+    "criar-conta",
+    "disco",
+    "logs",
+    "desmontar",
+    "pos-desmontagem",
+    "C1",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "C8",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7",
+];
+
+/// O placar em matriz: linhas = funções, colunas =
+/// trilhas, célula = `via · resultado`.
+pub fn placar_matriz(rodada: &Rodada) -> String {
+    let mut s = String::new();
+    s.push_str("| função |");
+    for t in &rodada.trilhas {
+        s.push_str(&format!(" {} |", t.nome));
+    }
+    s.push('\n');
+    s.push_str("|---|");
+    for _ in &rodada.trilhas {
+        s.push_str("---|");
+    }
+    s.push('\n');
+    for funcao in ORDEM_FUNCOES {
+        let presente = rodada
+            .trilhas
+            .iter()
+            .any(|t| t.celula(funcao).is_some());
+        if !presente {
+            continue;
+        }
+        s.push_str(&format!("| {funcao} |"));
+        for t in &rodada.trilhas {
+            match t.celula(funcao) {
+                Some(c) => s.push_str(&format!(
+                    " {} · {} |",
+                    c.via.rotulo(),
+                    c.resultado.rotulo()
+                )),
+                None => s.push_str(" — |"),
+            }
+        }
+        s.push('\n');
+    }
+    s
+}
+
+/// Escreve o pacote de auditoria da rodada em
+/// `<base>/<data>-<id>/` e devolve o caminho do pacote.
+/// Sai também pra rodada vermelha: rodada sem pacote
+/// não aconteceu.
+pub fn escrever_pacote(
+    rodada: &Rodada,
+    base: &Path,
+    data: &str,
+    id: &str,
+    comando: &str,
+) -> std::io::Result<PathBuf> {
+    let pacote = base.join(format!("{data}-{id}"));
+    let artifacts = pacote.join("artifacts");
+    std::fs::create_dir_all(&artifacts)?;
+
+    // placar.md — a matriz e, por trilha, as evidências.
+    let mut placar = String::new();
+    placar.push_str(&format!("# Placar da rodada {data}-{id}\n\n"));
+    placar.push_str(&placar_matriz(rodada));
+    if let Some((trilha, funcao)) = &rodada.parada {
+        placar.push_str(&format!(
+            "\n**Rodada parada** na trilha `{trilha}`, função {funcao} (primeira falha). As trilhas seguintes não executaram.\n"
+        ));
+    }
+    for t in &rodada.trilhas {
+        placar.push_str(&format!("\n## Trilha {} — {}\n\n", t.nome, t.sut));
+        for c in &t.celulas {
+            placar.push_str(&format!(
+                "- **{}** ({}): {}",
+                c.funcao,
+                c.via.rotulo(),
+                c.resultado.rotulo()
+            ));
+            let detalhe = c.resultado.detalhe().unwrap_or(&c.evidencia);
+            if !detalhe.is_empty() {
+                placar.push_str(&format!(" — {detalhe}"));
+            }
+            placar.push('\n');
+        }
+    }
+    std::fs::write(pacote.join("placar.md"), placar)?;
+
+    // transcript.md — a narrativa da rodada.
+    let mut transcript = String::new();
+    transcript.push_str(&format!("# Transcript da rodada {data}-{id}\n\n"));
+    transcript.push_str(&format!("Comando: `{comando}`\n\n"));
+    transcript.push_str("Trilhas executadas:\n\n");
+    for t in &rodada.trilhas {
+        transcript.push_str(&format!("- `{}` — {}\n", t.nome, t.sut));
+    }
+    if let Some((trilha, funcao)) = &rodada.parada {
+        transcript.push_str(&format!(
+            "\nA rodada parou na trilha `{trilha}`, função {funcao}: primeira falha encerra a rodada, com tudo desmontado e o pacote gerado.\n"
+        ));
+    } else {
+        transcript.push_str(
+            "\nRodada completa: nenhuma falha. Divergências nomeadas, quando há, estão no placar com o ticket de cada uma.\n",
+        );
+    }
+    std::fs::write(pacote.join("transcript.md"), transcript)?;
+
+    // artifacts/<trilha>/ — logs, disco cru, desmontagem.
+    for t in &rodada.trilhas {
+        let dir = artifacts.join(t.nome.replace(':', "-"));
+        std::fs::create_dir_all(&dir)?;
+        let mut logs = String::new();
+        for l in &t.logs {
+            logs.push_str(&format!("{} {}\n", l.instante, l.texto));
+        }
+        std::fs::write(dir.join("logs.txt"), logs)?;
+        if let Some(disco) = &t.disco {
+            std::fs::write(dir.join("disco.xml"), disco)?;
+        }
+        if let Some(prova) = &t.desmontagem {
+            std::fs::write(dir.join("desmontagem.txt"), prova)?;
+        }
+    }
+    Ok(pacote)
+}

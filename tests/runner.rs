@@ -70,7 +70,7 @@ impl Driver for DiscoQuebrado {
 
 #[test]
 fn trilha_de_contrato_do_falso_passa_e_vira_matriz() {
-    let rodada = executar_rodada(&[Trilha::ContratoFalso]);
+    let rodada = executar_rodada(vec![Trilha::ContratoFalso]);
     assert!(!rodada.tem_falha(), "rodada: {rodada:?}");
     assert_eq!(rodada.codigo_saida(), 0);
     let t = rodada.trilha("contrato:falso").expect("trilha falso");
@@ -86,7 +86,7 @@ fn trilha_de_contrato_do_falso_passa_e_vira_matriz() {
 
 #[test]
 fn pacote_da_rodada_sai_completo() {
-    let rodada = executar_rodada(&[Trilha::ContratoFalso]);
+    let rodada = executar_rodada(vec![Trilha::ContratoFalso]);
     let base = dir_temporaria("pacote");
     let pacote = escrever_pacote(
         &rodada,
@@ -108,7 +108,7 @@ fn pacote_da_rodada_sai_completo() {
 
 #[test]
 fn falha_injetada_para_na_funcao_desmonta_e_registra() {
-    let rodada = executar_rodada(&[
+    let rodada = executar_rodada(vec![
         Trilha::Contrato {
             nome: "contrato:quebrado".to_string(),
             driver: Box::new(DiscoQuebrado(DriverFalso::new())),
@@ -119,7 +119,7 @@ fn falha_injetada_para_na_funcao_desmonta_e_registra() {
     ]);
     assert!(rodada.tem_falha());
     assert_eq!(rodada.codigo_saida(), 1);
-    let (trilha_parada, funcao_parada) = rodada.parada.expect("parada registrada");
+    let (trilha_parada, funcao_parada) = rodada.parada.clone().expect("parada registrada");
     assert_eq!(trilha_parada, "contrato:quebrado");
     assert_eq!(funcao_parada, "disco");
 
@@ -151,7 +151,7 @@ fn falha_injetada_para_na_funcao_desmonta_e_registra() {
 
 #[test]
 fn rodada_real_com_as_duas_trilhas_c2s() {
-    let rodada = executar_rodada(&[Trilha::C2sProsody, Trilha::C2sBurburinho]);
+    let rodada = executar_rodada(vec![Trilha::C2sProsody, Trilha::C2sBurburinho]);
     assert!(!rodada.tem_falha(), "rodada: {rodada:?}");
     let prosody = rodada.trilha("c2s:prosody").expect("trilha prosody");
     let c7p = prosody.celula("C7").expect("C7 prosody");
