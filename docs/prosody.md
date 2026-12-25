@@ -90,3 +90,13 @@ três de pé.
 - Rodada s2s: o peer roteirizado federa com o Prosody
   descartável por EXTERNAL (CA compartilhada via
   `da_rede`), com o caminho registrado conferido.
+- Presença com prioridade vista por uma terceira conta:
+  uma observadora que assina a alice enxerga a presença
+  do recurso tablet com a prioridade anunciada — é a
+  asserção que discrimina o anúncio de verdade de um
+  corpo trocado por `Ok(())` (o mutante que a rodada
+  c2s, sozinha, não pegava: sem anunciar, o recurso
+  continua fora da prioridade máxima e o carbon chega
+  do mesmo jeito). A discriminação foi provada à mão:
+  mutante aplicado, teste novo vermelho e rodada c2s
+  verde; corpo restaurado, tudo verde.
