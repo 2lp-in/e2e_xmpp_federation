@@ -145,30 +145,7 @@ impl Agente {
             agente.con = Some(con);
         } else {
             agente.con = Some(conexao::conexao_clara(sock));
-            agente.abrir_stream(passo)?;
-            let features = agente.esperar_features(passo)?;
-            if !features.contains("starttls") {
-                return Err(ErroAgente::novo(
-                    passo,
-                    "ERR_TLS",
-                    format!("features sem STARTTLS: {features}"),
-                ));
-            }
-            agente.enviar_bruto("<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>", passo)?;
-            let proceed = agente.esperar_elemento(passo, |el| el.contains("<proceed"))?;
-            let _ = proceed;
-            // Sobe o TLS sobre o socket guardado e reabre o stream.
-            let soquete = agente
-                .con
-                .as_mut()
-                .and_then(|c| c.soquete.take())
-                .ok_or_else(|| {
-                    ErroAgente::novo(passo, "ERR_TLS", "socket em claro indisponível")
-                })?;
-            agente.con = None;
-            let con = conexao::subir_tls(soquete, &cfg.dominio, raiz)
-                .map_err(|e| ErroAgente::novo(passo, "ERR_TLS", e))?;
-            agente.con = Some(con);
+            agente.negociar_starttls(raiz, passo)?;
         }
         agente.autenticar(passo)?;
         agente.abrir_stream(passo)?;
@@ -206,22 +183,7 @@ impl Agente {
             seq: 0,
             reenviadas: Vec::new(),
         };
-        agente.abrir_stream(passo)?;
-        let features = agente.esperar_features(passo)?;
-        if !features.contains("starttls") {
-            return Err(ErroAgente::novo(passo, "ERR_TLS", "features sem STARTTLS"));
-        }
-        agente.enviar_bruto("<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>", passo)?;
-        agente.esperar_elemento(passo, |el| el.contains("<proceed"))?;
-        let soquete = agente
-            .con
-            .as_mut()
-            .and_then(|c| c.soquete.take())
-            .ok_or_else(|| ErroAgente::novo(passo, "ERR_TLS", "socket indisponível"))?;
-        agente.con = None;
-        let con = conexao::subir_tls(soquete, &cfg.dominio, raiz)
-            .map_err(|e| ErroAgente::novo(passo, "ERR_TLS", e))?;
-        agente.con = Some(con);
+        agente.negociar_starttls(raiz, passo)?;
         agente.autenticar(passo)?;
         agente.abrir_stream(passo)?;
         agente.esperar_features(passo)?;
@@ -276,6 +238,38 @@ impl Agente {
             }
         }
         Ok(agente)
+    }
+
+    /// A subida STARTTLS: abre o stream em claro, confere o
+    /// anúncio, pede a subida, troca o socket pelo TLS sobre
+    /// o descritor guardado. Usada pela conexão nova e pela
+    /// retomada.
+    fn negociar_starttls(
+        &mut self,
+        raiz: rustls::RootCertStore,
+        passo: &str,
+    ) -> Result<(), ErroAgente> {
+        self.abrir_stream(passo)?;
+        let features = self.esperar_features(passo)?;
+        if !features.contains("starttls") {
+            return Err(ErroAgente::novo(
+                passo,
+                "ERR_TLS",
+                format!("features sem STARTTLS: {features}"),
+            ));
+        }
+        self.enviar_bruto("<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>", passo)?;
+        self.esperar_elemento(passo, |el| el.contains("<proceed"))?;
+        let soquete = self
+            .con
+            .as_mut()
+            .and_then(|c| c.soquete.take())
+            .ok_or_else(|| ErroAgente::novo(passo, "ERR_TLS", "socket em claro indisponível"))?;
+        self.con = None;
+        let con = conexao::subir_tls(soquete, &self.cfg.dominio, raiz)
+            .map_err(|e| ErroAgente::novo(passo, "ERR_TLS", e))?;
+        self.con = Some(con);
+        Ok(())
     }
 
     fn autenticar(&mut self, passo: &str) -> Result<(), ErroAgente> {
