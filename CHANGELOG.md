@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Contrato de driver (ticket #5): a trait `Driver` da SPEC-001
+  em `src/driver.rs` (tipos, oito erros nomeados, máquina de
+  estados), o `DriverFalso` de referência em memória
+  (`src/falso.rs`) e a suíte de contrato com oito itens
+  nomeados (`src/contrato.rs`), provada nos dois sentidos —
+  o falso passa inteira e drivers defeituosos reprovam no
+  item certo. Desenho em `docs/drivers.md`.
 - SPEC-001 (ticket #2): especificação permanente do instrumento
   E2E de XMPP em `docs/spec/SPEC-001-protocolo-e2e-xmpp.md` —
   estágios P e R, contrato de driver, coreografia numerada
