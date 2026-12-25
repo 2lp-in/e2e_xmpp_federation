@@ -132,6 +132,17 @@ dois lados):
   tem que estabelecer por EXTERNAL do mesmo jeito —
   exigir `clientAuth` é o defeito do burburinho#50.
 
+## Resultado da rodada
+
+Rodada executada pelo runner em 2026-12-25, pacote
+em `docs/sessions/2026-12-25-inaugural/`, exit 0:
+contrato 8/8; c2s Prosody C1–C8 passa; c2s
+Burburinho C1–C6 e C8 passa, C7 como divergência
+nomeada (burburinho#68); s2s federação S1/S2/S3
+passa; s2s federação-LE S4 passa. Nenhuma falha
+nova — as divergências são as já ticketadas
+(burburinho#65, #67, #68).
+
 ## Mutação do diff (fase 7)
 
 Fatia avaliada: `src/dns.rs` + `src/rodada/federacao.rs`
