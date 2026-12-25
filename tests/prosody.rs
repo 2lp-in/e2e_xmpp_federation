@@ -197,6 +197,78 @@ fn rodada_c2s_com_o_agente_validador() {
 }
 
 #[test]
+fn presenca_com_prioridade_visivel_pra_terceira_conta() {
+    // Asserção discriminante pro mutante que escapou na
+    // rodada de mutação interrompida do #6: trocar o corpo
+    // de `anunciar_presenca_prioridade` por `Ok(())` não
+    // quebrava a rodada c2s — sem anunciar, o recurso do
+    // tablet continuava fora da prioridade máxima e o
+    // carbon chegava do mesmo jeito. Quem discrimina é a
+    // terceira conta: quem assina a alice enxerga a
+    // presença de cada recurso dela, e a do tablet só
+    // existe — com a prioridade certa — se o anúncio saiu
+    // de verdade.
+    let _trava = travar();
+    let mut d = ProsodyDriver::novo();
+    d.provisionar(&pedido()).expect("provisionar");
+    d.criar_conta("alice", "senha-de-bancada").expect("alice");
+    d.criar_conta("carol", "senha-de-bancada").expect("carol");
+
+    let mut alice = Agente::conectar_starttls(&cfg_agente(&d, "alice", "celular", false))
+        .expect("alice conecta");
+    alice.anunciar_presenca().expect("presenca celular");
+    let mut alice2 =
+        Agente::conectar_starttls(&cfg_agente(&d, "alice", "tablet", false)).expect("alice tablet");
+    alice2
+        .anunciar_presenca_prioridade(-1)
+        .expect("presenca tablet");
+
+    // A terceira conta entra e assina a alice depois dos
+    // anúncios: é a observadora que não participa da
+    // conversa nem recebe carbon.
+    let mut carol = Agente::conectar_starttls(&cfg_agente(&d, "carol", "celular", false))
+        .expect("carol conecta");
+    carol.anunciar_presenca().expect("presenca carol");
+    carol.adicionar_roster("alice@alfa.test").expect("roster carol");
+    alice
+        .esperar_assinatura_de("carol@alfa.test")
+        .expect("alice ve assinatura");
+    alice.aprovar_assinatura("carol@alfa.test").expect("alice aprova");
+    // Como clientes de verdade respondendo à sonda do
+    // servidor: os dois recursos reanunciam depois da
+    // aprovação da assinatura.
+    alice.anunciar_presenca().expect("reanuncio celular");
+    alice2
+        .anunciar_presenca_prioridade(-1)
+        .expect("reanuncio tablet");
+
+    // A carol coleta as presenças da alice até a do tablet
+    // aparecer; com o anúncio trocado por `Ok(())`, ela
+    // nunca chega e a espera estoura o prazo.
+    let mut do_tablet = None;
+    for _ in 0..4 {
+        let p = carol
+            .esperar_presenca("alice@alfa.test", None)
+            .expect("presenca da alice");
+        if p.contains("alice@alfa.test/tablet") {
+            do_tablet = Some(p);
+            break;
+        }
+    }
+    let p = do_tablet.expect("a presenca do tablet devia chegar na terceira conta");
+    assert!(
+        p.contains("<priority>-1</priority>"),
+        "prioridade do tablet errada: {p}"
+    );
+
+    alice.sair().expect("alice sai");
+    alice2.sair().expect("tablet sai");
+    carol.sair().expect("carol sai");
+    let prova = d.desmontar().expect("desmontar");
+    assert!(prova.completa(), "prova incompleta: {prova:?}");
+}
+
+#[test]
 fn rodada_s2s_external_com_o_peer() {
     let _trava = travar();
     let rede: Arc<Rede> = Rede::nova();
