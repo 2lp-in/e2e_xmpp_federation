@@ -12,3 +12,7 @@
 
 # Metadados de agentes locais
 .antigravity/
+
+# Mutação (cargo-mutants)
+mutants.out/
+mutants.out.old/
