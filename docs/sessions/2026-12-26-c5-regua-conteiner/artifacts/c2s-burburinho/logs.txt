@@ -1,0 +1,13 @@
+1 burburinho ouvindo: 0.0.0.0:41555 (STARTTLS) e 0.0.0.0:46805 (Direct TLS); s2s em 0.0.0.0:36051 (STARTTLS) e 0.0.0.0:37679 (Direct TLS)
+2 sessão s2s - → -: Dropped conexão fechada no meio da negociação
+3 conexão encerrada: ERR_TLS: handshake: unexpected end of file
+4 conexão s2s encerrada: ERR_TLS: handshake: unexpected end of file
+5 sessão -: Dropped conexão fechada no meio da negociação
+6 sessão carol@alfa.test/celular: ClientClosed 
+7 sessão bob@alfa.test/celular: ClientClosed 
+8 sessão alice@alfa.test/tablet: ClientClosed 
+9 sessão alice@alfa.test/sm: Dropped erro de I/O: Connection reset by peer (os error 104)
+10 sessão alice@alfa.test/sm: Dropped erro de I/O: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof
+11 sessão bob@alfa.test/celular: ClientClosed 
+12 sessão alice@alfa.test/direto: ClientClosed 
+13 sessão alice@alfa.test/celular: ClientClosed
