@@ -644,10 +644,26 @@ mod testes {
     #[test]
     fn config_tem_os_quatro_listeners_nas_portas_sorteadas() {
         let t = cfg();
-        assert!(t.contains("- port: 15222\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    starttls: true"), "{t}");
-        assert!(t.contains("- port: 15223\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    tls: true"), "{t}");
-        assert!(t.contains("- port: 15269\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n"), "{t}");
-        assert!(t.contains("- port: 15270\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n    tls: true"), "{t}");
+        assert!(
+            t.contains(
+                "- port: 15222\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    starttls: true"
+            ),
+            "{t}"
+        );
+        assert!(
+            t.contains("- port: 15223\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    tls: true"),
+            "{t}"
+        );
+        assert!(
+            t.contains("- port: 15269\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n"),
+            "{t}"
+        );
+        assert!(
+            t.contains(
+                "- port: 15270\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n    tls: true"
+            ),
+            "{t}"
+        );
     }
 
     #[test]
@@ -655,7 +671,10 @@ mod testes {
         let t = cfg();
         assert!(t.contains("hosts:\n  - alfa.test\n"), "{t}");
         assert!(t.contains("ca_file: /tmp/inst/certs/ca.pem\n"), "{t}");
-        assert!(t.contains("certfiles:\n  - /tmp/inst/certs/alfa.test.pem\n"), "{t}");
+        assert!(
+            t.contains("certfiles:\n  - /tmp/inst/certs/alfa.test.pem\n"),
+            "{t}"
+        );
         assert!(t.contains("s2s_use_starttls: required\n"), "{t}");
     }
 
@@ -674,7 +693,10 @@ mod testes {
         }
         assert!(t.contains("mod_mam:\n    default: always\n"), "{t}");
         assert!(!t.contains("mod_carbons"), "o nome errado não entra: {t}");
-        assert!(!t.contains("logfile:"), "log é pelo LOGS_DIR, não pelo YAML: {t}");
+        assert!(
+            !t.contains("logfile:"),
+            "log é pelo LOGS_DIR, não pelo YAML: {t}"
+        );
     }
 
     #[test]
