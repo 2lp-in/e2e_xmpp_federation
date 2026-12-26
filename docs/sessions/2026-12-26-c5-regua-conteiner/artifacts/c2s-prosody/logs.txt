@@ -1,0 +1,36 @@
+1 Dec 26 16:54:19 startup	info	Hello and welcome to Prosody version 0.12.4
+2 Dec 26 16:54:19 startup	info	Prosody is using the epoll backend for connection handling
+3 Dec 26 16:54:19 portmanager	info	Activated service 'c2s' on [*]:44279, [::]:44279
+4 Dec 26 16:54:19 portmanager	info	Activated service 'c2s_direct_tls' on no ports
+5 Dec 26 16:54:19 portmanager	info	Activated service 'legacy_ssl' on [*]:40385, [::]:40385
+6 Dec 26 16:54:19 portmanager	info	Activated service 's2s' on [*]:44669, [::]:44669
+7 Dec 26 16:54:19 portmanager	info	Activated service 's2s_direct_tls' on no ports
+8 Dec 26 16:54:19 alfa.test:tls	info	Certificates loaded
+9 Dec 26 16:54:19 c2s55a3e81d8010	info	Client connected
+10 Dec 26 16:54:19 c2s55a3e81d8010	info	Client disconnected: connection closed
+11 Dec 26 16:54:20 mod_cron	info	Running periodic tasks
+12 Dec 26 16:54:35 c2s55a3e8163dc0	info	Client connected
+13 Dec 26 16:54:35 c2s55a3e8163dc0	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+14 Dec 26 16:54:36 c2s55a3e8163dc0	info	Authenticated as alice@alfa.test
+15 Dec 26 16:54:36 c2s55a3e820fb10	info	Client connected
+16 Dec 26 16:54:36 c2s55a3e820fb10	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+17 Dec 26 16:54:36 c2s55a3e820fb10	info	Authenticated as bob@alfa.test
+18 Dec 26 16:54:36 c2s55a3e820fb10	info	Client disconnected: closed
+19 Dec 26 16:54:37 c2s55a3e821bbb0	info	Client connected
+20 Dec 26 16:54:37 c2s55a3e821bbb0	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+21 Dec 26 16:54:37 c2s55a3e821bbb0	info	Authenticated as bob@alfa.test
+22 Dec 26 16:54:37 c2s55a3e820ff40	info	Client connected
+23 Dec 26 16:54:37 c2s55a3e820ff40	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+24 Dec 26 16:54:37 c2s55a3e820ff40	info	Authenticated as alice@alfa.test
+25 Dec 26 16:54:37 c2s55a3e82033d0	info	Client connected
+26 Dec 26 16:54:37 c2s55a3e820ff40	info	Client disconnected: unexpected eof while reading
+27 Dec 26 16:54:37 c2s55a3e82033d0	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+28 Dec 26 16:54:37 c2s55a3e82033d0	info	Authenticated as alice@alfa.test
+29 Dec 26 16:54:37 c2s55a3e82033d0	info	Client disconnected: unexpected eof while reading
+30 Dec 26 16:54:38 c2s55a3e815a150	info	Client connected
+31 Dec 26 16:54:38 c2s55a3e815a150	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+32 Dec 26 16:54:38 c2s55a3e815a150	info	Authenticated as alice@alfa.test
+33 Dec 26 16:54:38 c2s55a3e82033d0	info	Client disconnected: unexpected eof while reading
+34 Dec 26 16:54:38 c2s55a3e8225120	info	Client connected
+35 Dec 26 16:54:38 c2s55a3e8225120	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+36 Dec 26 16:54:39 c2s55a3e8225120	info	Authenticated as alice@alfa.test
