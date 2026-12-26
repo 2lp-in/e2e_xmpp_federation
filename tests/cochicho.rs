@@ -158,7 +158,10 @@ fn prosody_com_websocket_declarado_passa_no_contrato() {
             stream_management: true,
             dialback: false,
             websocket: true,
-            direct_tls: true,
+            // Sem direct_tls: a bancada do Prosody não
+            // tem s2s em TLS direto (ver o pedido da
+            // trilha em src/rodada/cochicho.rs).
+            direct_tls: false,
         },
     };
     let mut d = ProsodyDriver::novo();

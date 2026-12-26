@@ -131,17 +131,22 @@ pub fn catalogo_servidor() -> Vec<LinhaCenso> {
         .collect()
 }
 
-/// O catálogo do cliente: as mesmas linhas
-/// `aguardando SUT` — a implementação falta no Lauda
-/// e o harness do Cochicho como cliente sob teste é
-/// o ticket #12 deste instrumento.
+/// O catálogo do cliente: as mesmas linhas, agora
+/// `sem implementação` — o harness do Cochicho como
+/// cliente sob teste foi entregue (ticket #12), e a
+/// ausência passou a ser do cliente na versão
+/// medida: nenhum namespace da leva está no
+/// `cochicho-core` do commit pinado da main do
+/// Lauda, e os tickets da leva seguem abertos lá.
 pub fn catalogo_cliente() -> Vec<LinhaCenso> {
     LEVA.iter()
         .map(|(funcao, nome, _, origem)| LinhaCenso {
             funcao,
             nome,
-            resultado: Resultado::AguardandoSut(format!(
-                "depende do harness do Cochicho como cliente sob teste (#12) e de {origem}"
+            resultado: Resultado::SemImplementacao(format!(
+                "harness do Cochicho entregue (#12); nenhum namespace urn:xmpp:isacloud:* \
+                 no cochicho-core do commit pinado da main do Lauda e {origem} aberto \
+                 (censo de 2026-12-26)"
             )),
         })
         .collect()
@@ -179,7 +184,7 @@ pub fn censo_burburinho() -> TrilhaResultado {
 pub fn censo_cochicho() -> TrilhaResultado {
     trilha(
         "c2s:cochicho-protoxeps",
-        "Cochicho via Lauda (censo de ProtoXEPs, sem harness ainda)",
+        "Cochicho via Lauda (censo de ProtoXEPs, com o harness do #12)",
         catalogo_cliente(),
     )
 }

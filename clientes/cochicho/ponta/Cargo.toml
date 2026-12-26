@@ -1,0 +1,24 @@
+# A ponta nativa do Cochicho (ticket #12): a casca de
+# bancada que dá um WebSocket de verdade ao
+# `cochicho-core` fora do navegador. Este crate NÃO é
+# construído a partir desta árvore: o harness
+# (`src/cochicho.rs`) copia esta pasta pra árvore de
+# construção no cache da bancada, ao lado do clone do
+# Lauda no commit pinado — é lá que o caminho
+# `../src/cochicho-core` resolve. Ver docs/cochicho.md.
+[package]
+name = "ponta-cochicho"
+version = "0.0.0"
+edition = "2021"
+description = "Casca nativa de bancada do Cochicho: FabricaCanal sobre TCP+rustls+tungstenite dirigindo o cochicho-core por um protocolo de linhas"
+license = "GPL-3.0"
+
+[workspace]
+
+[dependencies]
+cochicho-core = { path = "../src/cochicho-core" }
+jid = "0.12"
+minidom = "0.19"
+base64 = "0.22"
+tungstenite = "0.29"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }

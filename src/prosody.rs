@@ -12,7 +12,7 @@ use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -245,24 +245,87 @@ fn porta_livre() -> Result<u16, ErroDriver> {
         .port())
 }
 
+/// O prazo da bancada pra qualquer chamada ao
+/// `prosodyctl`. Quem decide quanto a subida pode
+/// demorar é a bancada, não a ferramenta: no ticket #21
+/// o `prosodyctl start` ficou em espera eterna por um
+/// daemon que nunca daemonizou, e o driver, esperando o
+/// processo sem prazo, nunca voltou.
+const PRAZO_CTL: Duration = Duration::from_secs(60);
+
 fn ctl(config: &Path, args: &[&str]) -> Result<String, String> {
-    let saida = Command::new(ctl_bin())
+    use std::io::Read;
+
+    let mut filho = Command::new(ctl_bin())
         .arg("--config")
         .arg(config)
         .args(args)
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("prosodyctl {args:?}: {e}"))?;
-    let texto = format!(
-        "{}{}",
-        String::from_utf8_lossy(&saida.stdout),
-        String::from_utf8_lossy(&saida.stderr)
-    );
-    if saida.status.success() {
+
+    // Leitores dedicados drenam os dois pipes desde o
+    // nascimento do processo: a espera é pelo processo
+    // do `prosodyctl`, nunca pelo EOF dos pipes — um
+    // daemon que não daemoniza os segura abertos, e foi
+    // assim que a subida travou (ticket #21).
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let canos: [Option<Box<dyn Read + Send>>; 2] = [
+        filho
+            .stdout
+            .take()
+            .map(|c| Box::new(c) as Box<dyn Read + Send>),
+        filho
+            .stderr
+            .take()
+            .map(|c| Box::new(c) as Box<dyn Read + Send>),
+    ];
+    for cano in canos.into_iter().flatten() {
+        let tx = tx.clone();
+        let mut cano = cano;
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = cano.read_to_end(&mut v);
+            let _ = tx.send(v);
+        });
+    }
+    drop(tx);
+
+    let limite = Instant::now() + PRAZO_CTL;
+    let status = loop {
+        match filho.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < limite => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(None) => {
+                let _ = filho.kill();
+                let _ = filho.wait();
+                return Err(format!(
+                    "prosodyctl {args:?} excedeu o prazo de {}s da bancada e foi encerrado",
+                    PRAZO_CTL.as_secs()
+                ));
+            }
+            Err(e) => return Err(format!("prosodyctl {args:?}: {e}")),
+        }
+    };
+
+    // O processo encerrou e os pipes fecham com ele; a
+    // coleta tem uma graça curta pra um neto
+    // retardatário não segurar a bancada.
+    let mut texto = String::new();
+    for _ in 0..2 {
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(v) => texto.push_str(&String::from_utf8_lossy(&v)),
+            Err(_) => break,
+        }
+    }
+    if status.success() {
         Ok(texto)
     } else {
         Err(format!(
-            "prosodyctl {args:?} saiu {}: {}",
-            saida.status,
+            "prosodyctl {args:?} saiu {status}: {}",
             texto.trim()
         ))
     }
@@ -461,6 +524,7 @@ impl Driver for ProsodyDriver {
             inst.enderecos.c2s_direct_tls,
             inst.enderecos.s2s_starttls,
             inst.enderecos.s2s_direct_tls,
+            inst.enderecos.c2s_websocket,
         ];
         let portas_livres = portas
             .iter()
@@ -508,12 +572,22 @@ impl ProsodyDriver {
             })
             .map_err(|e| ErroDriver::Provisionamento(format!("certificados: {e}")))?;
 
+        // Com a capacidade `websocket` declarada, uma
+        // quarta porta sobe: a do WebSocket c2s sobre
+        // TLS (ticket #12) — a via dos clientes que só
+        // falam WebSocket, como o Cochicho.
+        let quer_ws = pedido.capacidades.websocket;
         let mut portas = HashSet::new();
-        while portas.len() < 3 {
+        while portas.len() < if quer_ws { 4 } else { 3 } {
             portas.insert(porta_livre()?);
         }
         let mut it = portas.into_iter();
         let (p_c2s, p_direta, p_s2s) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
+        let p_ws = if quer_ws {
+            Some(it.next().unwrap())
+        } else {
+            None
+        };
 
         // No modo DNS da federação (#11), a instância
         // se anuncia na tabela da rodada: só o
@@ -583,19 +657,48 @@ impl ProsodyDriver {
             );
         }
 
+        // A seção WebSocket: o `mod_websocket` monta
+        // sobre o servidor http do Prosody; a via
+        // segura é a porta https com o certificado da
+        // própria instância, e o caminho é o da RFC
+        // 7395 (`/xmpp-websocket`).
+        let secao_ws = match p_ws {
+            Some(p) => format!(
+                "https_ports = {{ {p} }}\nhttps_ssl = {{ key = \"{}\", certificate = \"{}\" }}\n",
+                key_path.display(),
+                cert_path.display()
+            ),
+            None => String::new(),
+        };
+        let modulos_ws = if p_ws.is_some() {
+            ", \"websocket\""
+        } else {
+            ""
+        };
+
         let dir_s = dir.display();
         let config = dir.join("prosody.cfg.lua");
+        // `run_as_root = true`: a bancada roda como root
+        // nesta VM e as instâncias são descartáveis, em
+        // loopback, numa máquina selada. Sem a opção, o
+        // `mod_posix` do Prosody pinado recusa root no
+        // meio da carga e a recusa quebra no shutdown —
+        // a subida fica pela metade, sem daemonizar e
+        // sem pidfile (ticket #21). A trava é de
+        // produção; aqui ela não é propriedade sob teste.
         let texto = format!(
             "data_path = \"{dir_s}/data\"\n\
              pidfile = \"{dir_s}/prosody.pid\"\n\
+             run_as_root = true\n\
              log = {{ {{ levels = {{ min = \"info\" }}, to = \"file\", filename = \"{dir_s}/prosody.log\" }} }}\n\
              c2s_ports = {{ {p_c2s} }}\n\
              legacy_ssl_ports = {{ {p_direta} }}\n\
              legacy_ssl_ssl = {{ key = \"{key}\", certificate = \"{cert}\" }}\n\
              s2s_ports = {{ {p_s2s} }}\n\
              ssl = {{ cafile = \"{ca}\" }}\n\
+             {ws}\
              {unbound}\
-             modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\" }}\n\
+             modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\"{modulos_ws} }}\n\
              s2s_require_encryption = true\n\
              s2s_secure_auth = true\n\
              VirtualHost \"{dom}\"\n\
@@ -608,6 +711,8 @@ impl ProsodyDriver {
             ca = ca_path.display(),
             dom = pedido.dominio,
             unbound = secao_unbound,
+            ws = secao_ws,
+            modulos_ws = modulos_ws,
         );
         fs::write(&config, texto)
             .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;
@@ -617,9 +722,15 @@ impl ProsodyDriver {
         ctl(&config, &["start"]).map_err(ErroDriver::Provisionamento)?;
 
         // As portas provam a subida; o s2s em TLS direto não
-        // existe no 0.12, então só três são cobradas aqui.
+        // existe no 0.12, então só três são cobradas aqui —
+        // mais a do WebSocket, quando a capacidade foi
+        // declarada.
         let limite = Instant::now() + Duration::from_secs(15);
-        for p in [p_c2s, p_direta, p_s2s] {
+        let mut esperadas = vec![p_c2s, p_direta, p_s2s];
+        if let Some(p) = p_ws {
+            esperadas.push(p);
+        }
+        for p in esperadas {
             loop {
                 if TcpStream::connect(("127.0.0.1", p)).is_ok() {
                     break;
@@ -660,6 +771,7 @@ impl ProsodyDriver {
                 c2s_direct_tls: Some(p_direta),
                 s2s_starttls: Some(p_s2s),
                 s2s_direct_tls: None,
+                c2s_websocket: p_ws,
             },
             senha_servico,
             contas,

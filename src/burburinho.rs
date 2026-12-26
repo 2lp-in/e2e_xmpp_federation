@@ -803,6 +803,10 @@ impl BurburinhoDriver {
                 c2s_direct_tls: Some(p_c2s_tls),
                 s2s_starttls: Some(p_s2s),
                 s2s_direct_tls: Some(p_s2s_tls),
+                // WebSocket é horizonte declarado do
+                // Burburinho (docs/desenho.md dele):
+                // a via não existe nesta implementação.
+                c2s_websocket: None,
             },
             senha_servico,
             contas,

@@ -1,0 +1,584 @@
+//! As trilhas do Cochicho como cliente sob teste
+//! (ticket #12): a coreografia c2s com o ator sendo o
+//! transporte do próprio Cochicho contra servidores
+//! descartáveis. O desenho e o estado de estreia de
+//! cada linha moram em `docs/cochicho.md`.
+
+use super::{Celula, Resultado, Roteiro, TrilhaResultado, Via};
+use crate::agente::{Agente, ConfigConexao, ErroAgente};
+use crate::cochicho::{Artefato, EventoPonta, SessaoCochicho, preparar_artefato};
+use crate::driver::{Capacidades, CenarioCertificado, Driver, LinhaLog, Pedido, ProvaDesmontagem};
+use crate::prosody::ProsodyDriver;
+use std::time::Duration;
+
+const SENHA: &str = "senha-de-bancada";
+const DOMINIO: &str = "alfa.test";
+const PRAZO: Duration = Duration::from_secs(15);
+
+fn pedido_ws() -> Pedido {
+    Pedido {
+        dominio: DOMINIO.to_string(),
+        cenario: CenarioCertificado::CaBancada,
+        capacidades: Capacidades {
+            mam: true,
+            carbons: true,
+            stream_management: true,
+            dialback: false,
+            websocket: true,
+            // Direct TLS não é declarado: a trilha não
+            // o mede (o C2 é o não-suporte declarado do
+            // cliente) e a bancada do Prosody não tem
+            // s2s em TLS direto — declarar faria o
+            // contrato cobrar um endereço que o driver
+            // não fornece (a régua de tests/prosody.rs).
+            direct_tls: false,
+        },
+    }
+}
+
+fn cfg_agente(porta: u16, ca_der: Vec<u8>, usuario: &str, recurso: &str) -> ConfigConexao {
+    ConfigConexao {
+        host: "127.0.0.1".to_string(),
+        porta,
+        dominio: DOMINIO.to_string(),
+        usuario: usuario.to_string(),
+        senha: SENHA.to_string(),
+        recurso: recurso.to_string(),
+        ca_der,
+        sm: false,
+        timeout: Duration::from_secs(10),
+    }
+}
+
+fn erro_agente(e: ErroAgente) -> String {
+    format!("{e:?}")
+}
+
+/// A stanza tem o tipo pedido, qualquer que seja o
+/// estilo de aspa da serialização.
+fn contem_tipo(xml: &str, tipo: &str) -> bool {
+    xml.contains(&format!("type='{tipo}'")) || xml.contains(&format!("type=\"{tipo}\""))
+}
+
+fn eh_resultado(xml: &str, id: &str) -> bool {
+    xml.contains("<iq") && xml.contains(id) && contem_tipo(xml, "result")
+}
+
+struct Estado {
+    d: ProsodyDriver,
+    artefato: Artefato,
+    endpoint: String,
+    ca_der: Vec<u8>,
+    alice: Option<SessaoCochicho>,
+    alice2: Option<SessaoCochicho>,
+    bob: Option<Agente>,
+    pontas_ausentes: bool,
+}
+
+impl Estado {
+    fn conectar(&self, usuario: &str, recurso: &str) -> Result<SessaoCochicho, String> {
+        SessaoCochicho::conectar(
+            &self.artefato,
+            &format!("{usuario}@{DOMINIO}"),
+            SENHA,
+            &self.endpoint,
+            recurso,
+            &self.ca_der,
+        )
+    }
+
+    fn cfg_bob(&self) -> ConfigConexao {
+        let e = self.d.enderecos().expect("enderecos");
+        cfg_agente(
+            e.c2s_starttls.expect("porta c2s"),
+            self.d.ca_der(),
+            "bob",
+            "celular",
+        )
+    }
+
+    /// Encerra uma sessão da ponta e acumula o fato da
+    /// morte do processo na prova da trilha.
+    fn encerrar_sessao(&mut self, s: Option<SessaoCochicho>) {
+        if let Some(s) = s {
+            let ausente = s.encerrar();
+            self.pontas_ausentes = self.pontas_ausentes && ausente;
+        }
+    }
+}
+
+/// O encerramento comum: fecha as sessões, encerra as
+/// pontas, desmonta o servidor e devolve a trilha —
+/// prova de desmontagem incompleta vira célula de
+/// falha própria, como nas outras trilhas.
+fn encerrar(mut r: Roteiro<Estado>, nome: &str, sut: String) -> TrilhaResultado {
+    if let Some(a) = r.estado.alice.as_mut() {
+        a.fechar();
+    }
+    if let Some(a) = r.estado.alice2.as_mut() {
+        a.fechar();
+    }
+    let alice = r.estado.alice.take();
+    let alice2 = r.estado.alice2.take();
+    r.estado.encerrar_sessao(alice);
+    r.estado.encerrar_sessao(alice2);
+    if let Some(b) = r.estado.bob.as_mut() {
+        let _ = b.sair();
+    }
+    let logs: Vec<LinhaLog> = r.estado.d.coletar_logs().unwrap_or_default();
+    let prova = r.estado.d.desmontar();
+    let (desmontagem, falha) = montar_prova(&prova, r.estado.pontas_ausentes);
+    if let Some(f) = falha {
+        r.celulas.push(Celula::falha("desmontar", Via::Contrato, f));
+    }
+    TrilhaResultado {
+        nome: nome.to_string(),
+        sut,
+        celulas: r.celulas,
+        logs,
+        disco: None,
+        desmontagem,
+    }
+}
+
+fn montar_prova(
+    prova: &Result<ProvaDesmontagem, crate::driver::ErroDriver>,
+    pontas_ausentes: bool,
+) -> (Option<String>, Option<String>) {
+    match prova {
+        Ok(p) => {
+            let texto = Some(format!(
+                "prosody: {p:?}; pontas ausentes: {pontas_ausentes}"
+            ));
+            let falha = if p.completa() && pontas_ausentes {
+                None
+            } else {
+                Some(format!(
+                    "prova de desmontagem incompleta: prosody {p:?}, pontas ausentes {pontas_ausentes}"
+                ))
+            };
+            (texto, falha)
+        }
+        Err(e) => (None, Some(format!("desmontar o prosody falhou: {e:?}"))),
+    }
+}
+
+/// A trilha medida: Cochicho × Prosody descartável
+/// com WebSocket, estágio R.
+pub fn prosody() -> TrilhaResultado {
+    let preparo = preparar_artefato();
+    let mut d = ProsodyDriver::novo();
+    let setup = preparo.as_ref().map_err(|e| e.clone()).and_then(|_| {
+        d.provisionar(&pedido_ws())
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|_| d.criar_conta("alice", SENHA).map_err(|e| format!("{e:?}")))
+            .and_then(|_| d.criar_conta("bob", SENHA).map_err(|e| format!("{e:?}")))
+    });
+    let artefato = match preparo {
+        Ok(a) => a,
+        Err(e) => {
+            // Sem artefato não há nem servidor pra
+            // desmontar com sentido: a trilha nasce com
+            // a falha do preparo no C1 e o resto não
+            // executado, e o pacote registra a causa.
+            let mut r = Roteiro::novo(());
+            r.passo("C1", Via::C2s, move |_| {
+                Err(format!("preparo do artefato: {e}"))
+            });
+            for f in [
+                "C3", "C4", "C5", "C6", "C7", "C8", "C2", "OM1", "OM2", "OM3",
+            ] {
+                r.passo(f, Via::C2s, |_| Ok(String::new()));
+            }
+            return TrilhaResultado {
+                nome: "c2s:cochicho×prosody".to_string(),
+                sut: "Cochicho (artefato não preparado)".to_string(),
+                celulas: r.celulas,
+                logs: Vec::new(),
+                disco: None,
+                desmontagem: None,
+            };
+        }
+    };
+    let commit = artefato.commit.clone();
+    let sut = format!(
+        "Cochicho (cochicho-core do Lauda, commit {}) × Prosody 0.12.4-1build3 (pinado)",
+        &commit[..12]
+    );
+    let endpoint = d
+        .enderecos()
+        .ok()
+        .and_then(|e| e.c2s_websocket)
+        .map(|p| format!("wss://{DOMINIO}:{p}/xmpp-websocket"))
+        .unwrap_or_default();
+    let ca_der = d.ca_der();
+    let mut r = Roteiro::novo(Estado {
+        d,
+        artefato,
+        endpoint,
+        ca_der,
+        alice: None,
+        alice2: None,
+        bob: None,
+        pontas_ausentes: true,
+    });
+    if let Err(e) = setup {
+        r.passo("C1", Via::C2s, move |_| Err(format!("setup: {e}")));
+        for f in [
+            "C3", "C4", "C5", "C6", "C7", "C8", "C2", "OM1", "OM2", "OM3",
+        ] {
+            r.passo(f, Via::C2s, |_| Ok(String::new()));
+        }
+        return encerrar(r, "c2s:cochicho×prosody", sut);
+    }
+
+    // C1 — o login na variante WebSocket: framing,
+    // SCRAM-SHA-256 e bind pelo transporte do
+    // Cochicho; a contraparte (bob) entra pelo agente.
+    r.passo("C1", Via::C2s, |e| {
+        let alice = e.conectar("alice", "celular")?;
+        let jid = alice.jid_completo.clone();
+        let mut bob = Agente::conectar_starttls(&e.cfg_bob()).map_err(erro_agente)?;
+        // Como nas trilhas do agente: sem presença
+        // inicial o recurso não é disponível e o
+        // servidor não entrega presença nem mensagem
+        // pro JID bare (RFC 6121) — o C3 morria no
+        // prazo por isso, com o subscribe da alice
+        // sem destino.
+        bob.anunciar_presenca().map_err(erro_agente)?;
+        e.alice = Some(alice);
+        e.bob = Some(bob);
+        Ok(format!(
+            "login WebSocket (RFC 7395) pelo transporte do Cochicho: SCRAM-SHA-256 + bind, jid {jid}; TLS do wss contra a CA da bancada"
+        ))
+    });
+
+    // C2 — declarado: o núcleo só tem transporte
+    // WebSocket; Direct TLS em socket cru não é
+    // capacidade deste cliente.
+    r.passo_com_resultado("C2", Via::C2s, |_| {
+        Ok((
+            Resultado::NaoSuportado(
+                "o cochicho-core só tem transporte WebSocket (spec de desenho do Lauda, §5; lib.rs do núcleo): login por Direct TLS em socket cru não é capacidade deste cliente".to_string(),
+            ),
+            "declaração do próprio SUT, conferida na árvore do commit pinado".to_string(),
+        ))
+    });
+
+    // C3 — roster e presença, com as stanzas da alice
+    // compostas através da porta de transporte.
+    r.passo("C3", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        alice.enviar("<presence xmlns='jabber:client'/>")?;
+        alice.enviar(
+            "<iq xmlns='jabber:client' type='set' id='roster-cochicho-1'><query xmlns='jabber:iq:roster'><item jid='bob@alfa.test'/></query></iq>",
+        )?;
+        alice.esperar_stanza(|x| eh_resultado(x, "roster-cochicho-1"), PRAZO)?;
+        alice.enviar(
+            "<presence xmlns='jabber:client' to='bob@alfa.test' type='subscribe'/>",
+        )?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.esperar_assinatura_de("alice@alfa.test")
+            .map_err(erro_agente)?;
+        bob.aprovar_assinatura("alice@alfa.test")
+            .map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        // A régua é a das trilhas do agente: o Prosody
+        // NÃO retransmite o <presence type='subscribed'/>
+        // do aprovador pra quem pediu — ele processa a
+        // mudança de estado e o efeito visível é o
+        // subscribe de volta do bob (e a presença dele).
+        // Esperar o subscribed literal travava o passo
+        // no prazo com a stanza certa já entregue
+        // (provado no fio, diagnóstico do C3).
+        alice.esperar_stanza(|x| contem_tipo(x, "subscribe"), PRAZO)?;
+        alice.enviar(
+            "<presence xmlns='jabber:client' to='bob@alfa.test' type='subscribed'/>",
+        )?;
+        alice.enviar("<presence xmlns='jabber:client'/>")?;
+        e.bob
+            .as_mut()
+            .unwrap()
+            .esperar_presenca("alice@alfa.test", None)
+            .map_err(erro_agente)?;
+        Ok("roster mútuo em both pelo transporte do Cochicho; presença entregue ao assinante".to_string())
+    });
+
+    // C4 — mensagem ida e volta.
+    r.passo("C4", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        alice.enviar(
+            "<message xmlns='jabber:client' to='bob@alfa.test' type='chat'><body>rodada cochicho um</body></message>",
+        )?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.esperar_mensagem("alice@alfa.test", "rodada cochicho um")
+            .map_err(erro_agente)?;
+        bob.enviar_mensagem("alice@alfa.test", "resposta da rodada cochicho")
+            .map_err(erro_agente)?;
+        e.alice
+            .as_mut()
+            .unwrap()
+            .esperar_stanza(|x| x.contains("resposta da rodada cochicho"), PRAZO)?;
+        Ok("mensagem ao vivo nos dois sentidos, a da alice pelo transporte do Cochicho".to_string())
+    });
+
+    // C5 — offline: o bob sai, a alice manda, o bob
+    // recebe da fila ao voltar.
+    r.passo("C5", Via::C2s, |e| {
+        e.bob.take().unwrap().sair().map_err(erro_agente)?;
+        std::thread::sleep(Duration::from_millis(500));
+        let alice = e.alice.as_mut().unwrap();
+        alice.enviar(
+            "<message xmlns='jabber:client' to='bob@alfa.test' type='chat'><body>guardada pro cochicho</body></message>",
+        )?;
+        let mut bob = Agente::conectar_starttls(&e.cfg_bob()).map_err(erro_agente)?;
+        bob.anunciar_presenca().map_err(erro_agente)?;
+        bob.esperar_mensagem("alice@alfa.test", "guardada pro cochicho")
+            .map_err(erro_agente)?;
+        e.bob = Some(bob);
+        Ok("bob saiu, recebeu da fila offline ao voltar; a remetente é o Cochicho".to_string())
+    });
+
+    // C6 — MAM: a alice consulta o arquivo da conversa
+    // com o bob pelo próprio transporte.
+    r.passo("C6", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        alice.enviar(
+            "<iq xmlns='jabber:client' type='set' id='mam-cochicho-1'><query xmlns='urn:xmpp:mam:2'><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>urn:xmpp:mam:2</value></field><field var='with'><value>bob@alfa.test</value></field></x></query></iq>",
+        )?;
+        let limite = std::time::Instant::now() + Duration::from_secs(20);
+        let mut resultados = Vec::new();
+        loop {
+            let restante = limite.saturating_duration_since(std::time::Instant::now());
+            if restante.is_zero() {
+                return Err("MAM sem <fin> no prazo".to_string());
+            }
+            match alice.proximo(restante)? {
+                EventoPonta::Stanza(xml) => {
+                    if xml.contains("mam-cochicho-1") && xml.contains("<fin") {
+                        break;
+                    }
+                    if xml.contains("<result") && xml.contains("urn:xmpp:mam:2") {
+                        resultados.push(xml);
+                    }
+                }
+                EventoPonta::Caiu(erro) => return Err(format!("o fio caiu no MAM: {erro}")),
+                EventoPonta::Esgotado => return Err("MAM sem <fin> no prazo".to_string()),
+                _ => {}
+            }
+        }
+        if resultados.iter().any(|x| x.contains("rodada cochicho um")) {
+            Ok(format!(
+                "MAM responde com a conversa ({} resultados)",
+                resultados.len()
+            ))
+        } else {
+            Err(format!("MAM sem a mensagem de C4: {resultados:?}"))
+        }
+    });
+
+    // C7 — carbons: o segundo recurso da alice é outra
+    // sessão do Cochicho (o tablet), com prioridade −1.
+    r.passo("C7", Via::C2s, |e| {
+        let mut alice2 = e.conectar("alice", "tablet")?;
+        alice2.enviar(
+            "<iq xmlns='jabber:client' type='set' id='carbons-cochicho-1'><enable xmlns='urn:xmpp:carbons:2'/></iq>",
+        )?;
+        alice2.esperar_stanza(|x| eh_resultado(x, "carbons-cochicho-1"), PRAZO)?;
+        alice2.enviar("<presence xmlns='jabber:client'><priority>-1</priority></presence>")?;
+        // Barreira na própria sessão do tablet (a régua
+        // do #37): a resposta do iq prova que a
+        // presença de prioridade −1 pousou antes de o
+        // bob mandar.
+        alice2.enviar(
+            "<iq xmlns='jabber:client' type='get' id='barreira-cochicho-1' to='alfa.test'><query xmlns='http://jabber.org/protocol/disco#info'/></iq>",
+        )?;
+        alice2.esperar_stanza(|x| eh_resultado(x, "barreira-cochicho-1"), PRAZO)?;
+        e.bob
+            .as_mut()
+            .unwrap()
+            .enviar_mensagem("alice@alfa.test", "copia pra familia")
+            .map_err(erro_agente)?;
+        e.alice
+            .as_mut()
+            .unwrap()
+            .esperar_stanza(|x| x.contains("copia pra familia"), PRAZO)?;
+        let chegada = alice2.esperar_stanza(|x| x.contains("copia pra familia"), PRAZO)?;
+        if !(chegada.contains("<received") && chegada.contains("urn:xmpp:carbons:2")) {
+            return Err(format!(
+                "o tablet recebeu a entrega na forma errada (esperado o carbon received): {chegada}"
+            ));
+        }
+        e.alice.as_mut().unwrap().enviar(
+            "<message xmlns='jabber:client' to='bob@alfa.test' type='chat'><body>saindo com copia</body></message>",
+        )?;
+        alice2.esperar_stanza(
+            |x| x.contains("saindo com copia") && x.contains("<sent"),
+            PRAZO,
+        )?;
+        e.alice2 = Some(alice2);
+        Ok("cópia received no tablet e cópia sent conferidas, as duas sessões são Cochicho".to_string())
+    });
+
+    // C8 — queda e retomada SM: o handshake de
+    // retomada é do próprio transporte do Cochicho.
+    r.passo("C8", Via::C2s, |e| {
+        let mut sm = e.conectar("alice", "sm")?;
+        sm.enviar("<enable xmlns='urn:xmpp:sm:3' resume='true'/>")?;
+        let previd = loop {
+            match sm.proximo(PRAZO)? {
+                EventoPonta::Ativado {
+                    id: Some(id),
+                    retomavel: true,
+                } => break id,
+                EventoPonta::Ativado { .. } => {
+                    return Err("SM ativado sem id retomável".to_string());
+                }
+                EventoPonta::Caiu(erro) => return Err(format!("o fio caiu no enable: {erro}")),
+                EventoPonta::Esgotado => return Err("sem <enabled/> no prazo".to_string()),
+                _ => {}
+            }
+        };
+        let jid_sm = sm.jid_completo.clone();
+        let bob = e.bob.as_mut().unwrap();
+        bob.enviar_mensagem("alice@alfa.test/sm", "primeira da queda")
+            .map_err(erro_agente)?;
+        sm.esperar_stanza(|x| x.contains("primeira da queda"), PRAZO)?;
+        bob.enviar_mensagem("alice@alfa.test/sm", "segunda da queda")
+            .map_err(erro_agente)?;
+        sm.esperar_stanza(|x| x.contains("segunda da queda"), PRAZO)?;
+        sm.enviar("<a xmlns='urn:xmpp:sm:3' h='1'/>")?;
+        sm.derrubar()?;
+        let ausente = sm.encerrar();
+        e.pontas_ausentes = e.pontas_ausentes && ausente;
+        std::thread::sleep(Duration::from_millis(600));
+        let mut retomada = SessaoCochicho::retomar(
+            &e.artefato,
+            &format!("alice@{DOMINIO}"),
+            SENHA,
+            &e.endpoint,
+            &e.ca_der,
+            &previd,
+            1,
+            &jid_sm,
+        )?;
+        match retomada.proximo(PRAZO)? {
+            EventoPonta::Retomado { .. } => {}
+            outro => return Err(format!("retomada sem <resumed>: {outro:?}")),
+        }
+        retomada.esperar_stanza(|x| x.contains("segunda da queda"), PRAZO)?;
+        // A janela depois do reenvio aceita as nonzas
+        // de SM: reenviada a não confirmada, o
+        // servidor pede um ack novo (`<r/>`) pra
+        // ressincronizar o contador — tráfego
+        // legítimo da XEP-0198, provado na sonda do
+        // diagnóstico do C8 (a retomada traz a stanza
+        // uma vez e um PedidoAck; o controle com o
+        // agente validador reenvia exatamente uma).
+        // Cópia a mais de verdade é outra stanza:
+        // essa reprova. A ponta suja a sessão no
+        // primeiro prazo estourado, então a janela
+        // anda em fatias e fecha no primeiro
+        // Esgotado.
+        let inicio = std::time::Instant::now();
+        loop {
+            let restante = Duration::from_secs(3).saturating_sub(inicio.elapsed());
+            if restante.is_zero() {
+                break;
+            }
+            match retomada.proximo(restante.min(Duration::from_millis(500)))? {
+                EventoPonta::Esgotado => break,
+                EventoPonta::PedidoAck | EventoPonta::Ack { .. } => continue,
+                EventoPonta::Stanza(xml) => {
+                    return Err(format!(
+                        "a retomada reenviou além da não confirmada: {xml}"
+                    ));
+                }
+                outro => {
+                    return Err(format!(
+                        "a retomada trouxe evento além da não confirmada: {outro:?}"
+                    ));
+                }
+            }
+        }
+        let ausente = retomada.encerrar();
+        e.pontas_ausentes = e.pontas_ausentes && ausente;
+        Ok("retomada pelo transporte do Cochicho: <resumed/> no conectar e só a não confirmada reenviada".to_string())
+    });
+
+    // A família OMEMO: censo na versão medida — o
+    // device é o lauda#270, fora da main.
+    for (funcao, nome) in [
+        ("OM1", "publicar a própria devicelist via PEP"),
+        ("OM2", "ler devicelist e bundles de um contato"),
+        ("OM3", "sessão OMEMO com mensagem cifrada"),
+    ] {
+        r.passo_com_resultado(funcao, Via::C2s, |_| {
+            Ok((
+                Resultado::SemImplementacao(
+                    "o device OMEMO não está na main do Lauda na versão medida: lauda#270 aberto, PR lauda#282 (head aec1333) não mergeado; o cochicho-core do commit pinado não tem módulo omemo".to_string(),
+                ),
+                format!("{nome}: conferência da árvore cochicho-core/src no commit pinado (canal.rs, lib.rs, porta.rs, transporte_ws.rs)"),
+            ))
+        });
+    }
+
+    encerrar(r, "c2s:cochicho×prosody", sut)
+}
+
+/// A trilha sem transporte comum: Cochicho ×
+/// Burburinho. Nenhuma instância é provisionada — a
+/// evidência é a declaração dos dois lados.
+pub fn burburinho() -> TrilhaResultado {
+    let mut celulas = vec![Celula {
+        funcao: "C1",
+        via: Via::C2s,
+        resultado: Resultado::NaoSuportado(
+            "sem transporte comum: o Burburinho declara BOSH/WebSocket no horizonte (docs/desenho.md dele, decisão 5) e o Cochicho só fala WebSocket RFC 7395 (cochicho-core, lauda#269)".to_string(),
+        ),
+        evidencia: "as declarações dos dois SUTs, conferidas nas fontes".to_string(),
+    }];
+    for f in ["C2", "C3", "C4", "C5", "C6", "C7", "C8"] {
+        celulas.push(Celula {
+            funcao: f,
+            via: Via::C2s,
+            resultado: Resultado::NaoExecutado,
+            evidencia: "a trilha parou na pré-condição do C1: sem transporte comum".to_string(),
+        });
+    }
+    TrilhaResultado {
+        nome: "c2s:cochicho×burburinho".to_string(),
+        sut: "Cochicho (cochicho-core do Lauda, commit pinado) × Burburinho (sem via WebSocket)"
+            .to_string(),
+        celulas,
+        logs: Vec::new(),
+        disco: None,
+        desmontagem: None,
+    }
+}
+
+/// A trilha via Sereno: no modo bouncer, quem segura
+/// a sessão e cifra é o Sereno — que ainda não tem
+/// implementação. As células aguardam o SUT com o
+/// gate nomeado.
+pub fn via_sereno() -> TrilhaResultado {
+    let celulas = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"]
+        .into_iter()
+        .map(|f| Celula {
+            funcao: f,
+            via: Via::C2s,
+            resultado: Resultado::AguardandoSut(
+                "o modo via Sereno depende do harness do bouncer (#13) e da implementação dele (sereno#8 store, sereno#9 transporte); a rodada do par é o #14".to_string(),
+            ),
+            evidencia: "o Sereno é esqueleto de Dia Zero na versão medida (main.rs imprime o banner e sai)".to_string(),
+        })
+        .collect();
+    TrilhaResultado {
+        nome: "c2s:cochicho-via-sereno".to_string(),
+        sut: "Cochicho via Sereno (bouncer sem implementação na versão medida)".to_string(),
+        celulas,
+        logs: Vec::new(),
+        disco: None,
+        desmontagem: None,
+    }
+}
