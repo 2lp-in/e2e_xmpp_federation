@@ -1,0 +1,62 @@
+1 2026-12-26 18:05:03.891064+00:00 [info] <0.123.0>@ejabberd_config:load/1:82 Loading configuration from /tmp/e2e-ejabberd-3319301-0/ejabberd.yml
+2 2026-12-26 18:05:05.177570+00:00 [info] <0.123.0>@ejabberd_config:load/1:89 Configuration loaded successfully
+3 2026-12-26 18:05:06.032083+00:00 [info] <0.259.0>@ejabberd_systemd:init/1:94 Got no NOTIFY_SOCKET, notifications disabled
+4 2026-12-26 18:05:06.061671+00:00 [info] <0.262.0>@translate:load/2:127 Building language translation cache
+5 2026-12-26 18:05:06.465338+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 'ejabberd_commands'
+6 2026-12-26 18:05:06.560101+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 'route'
+7 2026-12-26 18:05:06.567809+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 'route_multicast'
+8 2026-12-26 18:05:06.597789+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 'session'
+9 2026-12-26 18:05:06.601196+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 'session_counter'
+10 2026-12-26 18:05:06.613292+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 's2s'
+11 2026-12-26 18:05:06.618182+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 'temporarily_blocked'
+12 2026-12-26 18:05:06.636330+00:00 [info] <0.258.0>@gen_mod:start_modules/0:141 Loading modules for alfa.test
+13 2026-12-26 18:05:06.642786+00:00 [warning] <0.258.0>@mod_mam:start/2:113 Mnesia backend for mod_mam is not recommended: it's limited to 2GB and often gets corrupted when reaching this limit. SQL backend is recommended. Namely, for small servers SQLite is a preferred choice because it's very easy to configure.
+14 2026-12-26 18:05:06.643028+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc_only table 'archive_msg'
+15 2026-12-26 18:05:06.647519+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc_only table 'archive_prefs'
+16 2026-12-26 18:05:06.700335+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc_only table 'offline_msg'
+17 2026-12-26 18:05:06.713489+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc_only table 'roster'
+18 2026-12-26 18:05:06.745557+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc_only table 'roster_version'
+19 2026-12-26 18:05:06.840460+00:00 [warning] <0.440.0>@ejabberd_captcha:get_prog_name/0:444 The option captcha_cmd is not configured, but some module wants to use the CAPTCHA feature.
+20 2026-12-26 18:05:06.854780+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc_only table 'passwd'
+21 2026-12-26 18:05:06.858599+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia ram table 'reg_users_counter'
+22 2026-12-26 18:05:06.902322+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc_only table 'oauth_token'
+23 2026-12-26 18:05:06.907737+00:00 [info] <0.209.0>@ejabberd_mnesia:create/2:270 Creating Mnesia disc table 'oauth_client'
+24 2026-12-26 18:05:07.120710+00:00 [info] <0.123.0>@ejabberd_cluster_mnesia:wait_for_sync/1:123 Waiting for Mnesia synchronization to complete
+25 2026-12-26 18:05:07.497495+00:00 [info] <0.123.0>@ejabberd_app:start/2:63 ejabberd 23.10-1 is started in the node 'e2e-ejabberd-3319301-1@localhost' in 5.34s
+26 2026-12-26 18:05:07.498490+00:00 [info] <0.343.0>@ejabberd_listener:init/4:163 Start accepting TLS connections at 127.0.0.1:44671 for ejabberd_s2s_in
+27 2026-12-26 18:05:07.498746+00:00 [info] <0.340.0>@ejabberd_listener:init/4:163 Start accepting TCP connections at 127.0.0.1:44107 for ejabberd_c2s
+28 2026-12-26 18:05:07.498759+00:00 [info] <0.342.0>@ejabberd_listener:init/4:163 Start accepting TCP connections at 127.0.0.1:43171 for ejabberd_s2s_in
+29 2026-12-26 18:05:07.498770+00:00 [info] <0.341.0>@ejabberd_listener:init/4:163 Start accepting TLS connections at 127.0.0.1:44443 for ejabberd_c2s
+30 2026-12-26 18:05:08.150012+00:00 [info] <0.343.0>@ejabberd_listener:accept/7:344 (<0.512.0>) Accepted connection 127.0.0.1:58096 -> 127.0.0.1:44671
+31 2026-12-26 18:05:08.150194+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.513.0>) Accepted connection 127.0.0.1:44078 -> 127.0.0.1:44107
+32 2026-12-26 18:05:08.150241+00:00 [info] <0.341.0>@ejabberd_listener:accept/7:344 (<0.515.0>) Accepted connection 127.0.0.1:58040 -> 127.0.0.1:44443
+33 2026-12-26 18:05:08.150217+00:00 [info] <0.342.0>@ejabberd_listener:accept/7:344 (<0.514.0>) Accepted connection 127.0.0.1:51154 -> 127.0.0.1:43171
+34 2026-12-26 18:05:08.256872+00:00 [info] <0.514.0>@ejabberd_s2s_in:process_closed/2:132 Closing inbound s2s connection 127.0.0.1 -> alfa.test: Connection failed: connection closed
+35 2026-12-26 18:05:08.256977+00:00 [info] <0.512.0>@ejabberd_s2s_in:process_closed/2:132 Closing inbound s2s connection 127.0.0.1 -> alfa.test: Connection failed: invalid argument
+36 2026-12-26 18:05:27.726969+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.526.0>) Accepted connection 127.0.0.1:46638 -> 127.0.0.1:44107
+37 2026-12-26 18:05:29.118756+00:00 [info] <0.526.0>@ejabberd_c2s:process_auth_result/3:272 (tls|<0.526.0>) Accepted c2s SCRAM-SHA-256 authentication for alice@alfa.test by mnesia backend from 127.0.0.1
+38 2026-12-26 18:05:29.325592+00:00 [info] <0.526.0>@ejabberd_c2s:bind/2:450 (tls|<0.526.0>) Opened c2s session for alice@alfa.test/celular
+39 2026-12-26 18:05:29.328240+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.528.0>) Accepted connection 127.0.0.1:46640 -> 127.0.0.1:44107
+40 2026-12-26 18:05:29.613017+00:00 [info] <0.528.0>@ejabberd_c2s:process_auth_result/3:272 (tls|<0.528.0>) Accepted c2s SCRAM-SHA-256 authentication for bob@alfa.test by mnesia backend from 127.0.0.1
+41 2026-12-26 18:05:29.632637+00:00 [info] <0.528.0>@ejabberd_c2s:bind/2:450 (tls|<0.528.0>) Opened c2s session for bob@alfa.test/celular
+42 2026-12-26 18:05:29.895730+00:00 [info] <0.528.0>@ejabberd_c2s:process_terminated/2:295 (tls|<0.528.0>) Closing c2s session for bob@alfa.test/celular: Stream reset by peer
+43 2026-12-26 18:05:30.401531+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.529.0>) Accepted connection 127.0.0.1:46642 -> 127.0.0.1:44107
+44 2026-12-26 18:05:30.522679+00:00 [info] <0.529.0>@ejabberd_c2s:process_auth_result/3:272 (tls|<0.529.0>) Accepted c2s SCRAM-SHA-256 authentication for bob@alfa.test by mnesia backend from 127.0.0.1
+45 2026-12-26 18:05:30.527207+00:00 [info] <0.529.0>@ejabberd_c2s:bind/2:450 (tls|<0.529.0>) Opened c2s session for bob@alfa.test/celular
+46 2026-12-26 18:05:40.596352+00:00 [info] <0.529.0>@ejabberd_c2s:process_terminated/2:295 (tls|<0.529.0>) Closing c2s session for bob@alfa.test/celular: Stream reset by peer
+47 2026-12-26 18:05:41.106620+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.530.0>) Accepted connection 127.0.0.1:53002 -> 127.0.0.1:44107
+48 2026-12-26 18:05:41.498467+00:00 [info] <0.530.0>@ejabberd_c2s:process_auth_result/3:272 (tls|<0.530.0>) Accepted c2s SCRAM-SHA-256 authentication for bob@alfa.test by mnesia backend from 127.0.0.1
+49 2026-12-26 18:05:41.508187+00:00 [info] <0.530.0>@ejabberd_c2s:bind/2:450 (tls|<0.530.0>) Opened c2s session for bob@alfa.test/celular
+50 2026-12-26 18:05:42.719396+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.531.0>) Accepted connection 127.0.0.1:48206 -> 127.0.0.1:44107
+51 2026-12-26 18:05:43.204205+00:00 [info] <0.531.0>@ejabberd_c2s:process_auth_result/3:272 (tls|<0.531.0>) Accepted c2s SCRAM-SHA-256 authentication for alice@alfa.test by mnesia backend from 127.0.0.1
+52 2026-12-26 18:05:43.209642+00:00 [info] <0.531.0>@ejabberd_c2s:bind/2:450 (tls|<0.531.0>) Opened c2s session for alice@alfa.test/tablet
+53 2026-12-26 18:05:43.226239+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.532.0>) Accepted connection 127.0.0.1:48218 -> 127.0.0.1:44107
+54 2026-12-26 18:05:43.226376+00:00 [info] <0.531.0>@ejabberd_c2s:process_terminated/2:295 (tls|<0.531.0>) Closing c2s session for alice@alfa.test/tablet: Stream reset by peer
+55 2026-12-26 18:05:43.693539+00:00 [info] <0.532.0>@ejabberd_c2s:process_auth_result/3:272 (tls|<0.532.0>) Accepted c2s SCRAM-SHA-256 authentication for alice@alfa.test by mnesia backend from 127.0.0.1
+56 2026-12-26 18:05:43.697750+00:00 [info] <0.532.0>@ejabberd_c2s:bind/2:450 (tls|<0.532.0>) Opened c2s session for alice@alfa.test/sm
+57 2026-12-26 18:05:43.803220+00:00 [info] <0.532.0>@mod_stream_mgmt:transition_to_pending/2:439 (tls|<0.532.0>) Closing c2s connection for alice@alfa.test/sm: Connection failed: connection closed; waiting 300 seconds for stream resumption
+58 2026-12-26 18:05:44.413335+00:00 [info] <0.340.0>@ejabberd_listener:accept/7:344 (<0.533.0>) Accepted connection 127.0.0.1:48220 -> 127.0.0.1:44107
+59 2026-12-26 18:05:44.808566+00:00 [info] <0.533.0>@ejabberd_c2s:process_auth_result/3:272 (tls|<0.533.0>) Accepted c2s SCRAM-SHA-256 authentication for alice@alfa.test by mnesia backend from 127.0.0.1
+60 2026-12-26 18:05:44.816458+00:00 [info] <0.533.0>@mod_stream_mgmt:handle_resume/2:422 (tls|<0.533.0>) Resumed session for alice@alfa.test/sm
+61 2026-12-26 18:05:44.992224+00:00 [info] <0.533.0>@mod_stream_mgmt:transition_to_pending/2:439 (tls|<0.533.0>) Closing c2s connection for alice@alfa.test/sm: Connection failed: connection closed; waiting 300 seconds for stream resumption
+62 2026-12-26 18:05:44.993655+00:00 [info] <0.341.0>@ejabberd_listener:accept/7:344 (<0.534.0>) Accepted connection 127.0.0.1:49938 -> 127.0.0.1:44443
