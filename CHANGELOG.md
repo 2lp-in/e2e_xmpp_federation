@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Trilhas de ProtoXEPs como cenários da matriz
+  (ticket #24): o cadastro de `docs/xeps.md` vira
+  dado do instrumento (`src/rodada/censo.rs`) nas
+  trilhas `c2s:burburinho-protoxeps` e
+  `c2s:cochicho-protoxeps` — 19 linhas do servidor
+  em `sem implementação` (burburinho#43–#49) e 19 do
+  cliente em `aguardando SUT` (lauda#283–#287, gate
+  no harness do #12), estreando na matriz pelo
+  pacote `2026-12-26-censo-protoxeps`. O placar da
+  rodada passou a listar as funções fora da
+  coreografia canônica.
 - Matriz consolidada viva (ticket #23): o runner
   regenera `docs/matriz-consolidada.md` a cada pacote
   novo em `docs/sessions/`, com visão atual e histórico
