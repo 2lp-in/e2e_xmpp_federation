@@ -8,6 +8,7 @@
 pub mod agente;
 pub mod burburinho;
 pub mod cochicho;
+pub mod conteiner;
 pub mod contrato;
 pub mod dns;
 pub mod driver;

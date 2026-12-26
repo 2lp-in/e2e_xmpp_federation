@@ -1,0 +1,6 @@
+1 conexão encerrada: ERR_TLS: handshake: unexpected end of file
+2 sessão -: Dropped conexão fechada no meio da negociação
+3 conexão s2s encerrada: ERR_TLS: handshake: unexpected end of file
+4 sessão s2s - → -: Dropped conexão fechada no meio da negociação
+5 sessão alice@alfa.test/celular: ClientClosed 
+6 burburinho ouvindo: 0.0.0.0:45181 (STARTTLS) e 0.0.0.0:43275 (Direct TLS); s2s em 0.0.0.0:43943 (STARTTLS) e 0.0.0.0:36723 (Direct TLS)

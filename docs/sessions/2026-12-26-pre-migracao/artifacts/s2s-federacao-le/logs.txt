@@ -1,0 +1,26 @@
+1 Dec 26 14:24:40 startup	info	Hello and welcome to Prosody version 0.12.4
+2 Dec 26 14:24:41 startup	info	Prosody is using the epoll backend for connection handling
+3 Dec 26 14:24:41 alfa.test:tls	info	Certificates loaded
+4 Dec 26 14:24:41 portmanager	info	Activated service 's2s' on [*]:38875, [::]:38875
+5 Dec 26 14:24:41 portmanager	info	Activated service 's2s_direct_tls' on no ports
+6 Dec 26 14:24:41 portmanager	info	Activated service 'c2s' on [*]:36383, [::]:36383
+7 Dec 26 14:24:41 portmanager	info	Activated service 'c2s_direct_tls' on no ports
+8 Dec 26 14:24:41 portmanager	info	Activated service 'legacy_ssl' on [*]:36387, [::]:36387
+9 Dec 26 14:24:42 mod_posix	info	Prosody is about to detach from the console, disabling further console output
+10 Dec 26 14:24:42 mod_posix	info	Successfully daemonized to PID 1924908
+11 Dec 26 14:24:42 mod_cron	info	Running periodic tasks
+12 Dec 26 14:24:42 c2s62026d0b4430	info	Client connected
+13 Dec 26 14:24:42 c2s62026d0b4430	info	Client disconnected: connection closed
+14 Dec 26 14:24:44 c2s62026cff3340	info	Client connected
+15 Dec 26 14:24:44 c2s62026cff3340	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+16 Dec 26 14:24:45 c2s62026cff3340	info	Authenticated as alice@alfa.test
+17 Dec 26 14:24:46 s2sout62026d0c43f0	info	Stream encrypted (TLSv1.3 with TLS_AES_128_GCM_SHA256)
+18 Dec 26 14:24:46 s2sout62026d0c43f0	info	Outgoing s2s connection alfa.test->beta.test complete
+19 Dec 26 14:24:47 s2sin62026d2c5fd0	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+20 Dec 26 14:24:47 alfa.test:saslauth	info	Accepting SASL EXTERNAL identity from beta.test
+21 Dec 26 14:24:47 s2sin62026d2c5fd0	info	Incoming s2s connection beta.test->alfa.test complete
+1 burburinho ouvindo: 0.0.0.0:41971 (STARTTLS) e 0.0.0.0:42837 (Direct TLS); s2s em 0.0.0.0:43791 (STARTTLS) e 0.0.0.0:43035 (Direct TLS)
+2 sessão -: Dropped conexão fechada no meio da negociação
+3 sessão s2s - → -: Dropped conexão fechada no meio da negociação
+4 conexão encerrada: ERR_TLS: handshake: unexpected end of file
+5 conexão s2s encerrada: ERR_TLS: handshake: unexpected end of file

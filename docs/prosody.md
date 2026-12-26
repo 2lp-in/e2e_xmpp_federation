@@ -1,34 +1,30 @@
 # O harness descartável do Prosody (ticket #6)
 
 O primeiro servidor real do estágio R: o Prosody entra na
-matriz como harness da própria bancada — processo
+matriz como harness da própria bancada — contêiner
 descartável, configurado do zero a cada provisionamento,
 nunca o ATOM de produção em papel nenhum.
 
 ## O artefato pinado
 
-- Prosody **0.12.4-1build3** (pacote Ubuntu 24.04),
-  instalado de forma **persistente na home**: a árvore
-  extraída do pacote mora em
-  `~/.local/prosody-0.12.4-1build3/` e o controle é o
-  wrapper `~/.local/bin/prosodyctl`, que roda o lançador
-  da árvore com o Lua e os módulos dela. Nada é instalado
-  no sistema (`dpkg` não é tocado).
+- Prosody **0.12.4-1build3** (pacote Ubuntu 24.04) como
+  **imagem de contêiner** no storage local do runtime da
+  bancada: `localhost/e2e-prosody:0.12.4-1build3`,
+  construída da mesma closure de pacotes que a antiga
+  extração pra home usava — a extração foi aposentada
+  no ticket #39 (ver `docs/conteineres.md`). Nada é
+  instalado no sistema (`dpkg` não é tocado).
 - Por quê: a restauração de pacotes desta VM removeu o
   pacote do sistema duas vezes — parando o fechamento do
-  #6 e a fase 7 do #23. A instalação na home sobrevive a
-  reinício e à restauração; a usuária de sistema
-  `prosody` (pra qual o daemon desce ao subir como root)
-  é o único resíduo fora da home, e o instalador a recria
-  se ela faltar.
+  #6 e a fase 7 do #23. A imagem mora na home (storage
+  do runtime em `~/.local/share/containers/`), fora do
+  alcance da restauração, e sobrevive a reinício.
 - O procedimento reproduzível é
-  `scripts/instalar-prosody-persistente.sh`: baixa o
-  pacote pinado e as dependências sem instalar, extrai
-  pra home, aponta os lançadores pra árvore e grava o
-  marcador `VERSAO-PACOTE` dos metadados do próprio
-  `.deb`. A variável `E2E_PROSODY_HOME` troca a raiz da
-  árvore.
-- O driver confere esse marcador no provisionar e recusa
+  `scripts/construir-imagens-bancada.sh`: monta a rootfs
+  da closure de `.deb` do cache, grava o rótulo
+  `org.e2e.versao-pacote` dos metadados do próprio pacote
+  e importa a imagem pro storage.
+- O driver confere esse rótulo no provisionar e recusa
   versão diferente com `ERR_PROVISIONAMENTO`: a bancada
   roda o que está registrado aqui, não o que a máquina
   tiver um dia.
@@ -45,7 +41,8 @@ de verdade: um trust anchor só pros dois lados).
 
 1. Cria o diretório da instância sob o temporário do
    sistema (`e2e-prosody-<pid>-<n>`): `data/`, `certs/`,
-   config, log e pidfile moram nele e só nele.
+   config e log moram nele e só nele — e ele entra no
+   contêiner montado no mesmo caminho.
 2. Emite a folha do domínio conforme o cenário do pedido
    (CA da bancada, estilo Let's Encrypt ou autoassinada) e
    escreve certificado e chave em PEM.
@@ -57,12 +54,16 @@ de verdade: um trust anchor só pros dois lados).
    (`roster`, `saslauth`, `tls`, `dialback`, `disco`,
    `carbons`, `mam`, `smacks`, `ping`), `cafile` da bancada
    no bloco `ssl` do VirtualHost.
-4. Sobe o processo e espera as quatro portas abrirem
-   (senão `ERR_PORTA_NAO_ABRIU` com o rabo do log).
+4. Sobe o contêiner (`prosody --config <cfg> -F`, em
+   primeiro plano como processo principal dele) e espera
+   as portas abrirem (senão `ERR_PORTA_NAO_ABRIU` com o
+   rabo do log).
 
-`criar_conta` usa `prosodyctl --config <cfg> register`
-com o ambiente apontado pra instância; duplicar é
-`ERR_CONTA` (o prosodyctl recusa e o driver traduz).
+`criar_conta` roda `prosodyctl --config <cfg> register`
+num contêiner descartável com a mesma montagem da
+instância (a escrita é offline, no diretório de dados);
+duplicar é `ERR_CONTA` (o prosodyctl recusa e o driver
+traduz).
 
 `ler_disco` entra com a conta de serviço criada no
 provisionar e pergunta `disco#info`/`disco#items` ao
@@ -74,10 +75,10 @@ guardado em memória antes de apagar o diretório, então os
 logs sobrevivem pra auditoria (item `pos-desmontagem` do
 contrato).
 
-`desmontar` mata o processo pelo pidfile, confere os três
-fatos da prova (processo ausente, portas livres,
-diretório removido) e só devolve prova completa com os
-três de pé.
+`desmontar` para e remove o contêiner, confere os três
+fatos da prova (contêiner ausente — conferido pelo
+runtime, portas livres, diretório removido) e só devolve
+prova completa com os três de pé.
 
 ## O que o experimento com o artefato real ensinou
 
@@ -95,10 +96,10 @@ três de pé.
   `enderecos` traz `s2s_direct_tls = None` — a bancada não
   declara o que o artefato não tem; a porta direta c2s é
   exposta e exercitada pela rodada mesmo assim.
-- Rodando como root, o daemon desce pra usuária `prosody`:
-  a árvore da instância nasce com permissões abertas
-  (temporário de bancada, apagado na desmontagem) e a
-  subida é por `prosodyctl start`, que daemoniza direito.
+- Dentro do contêiner o Prosody roda como root (a
+  imagem não tem outra usuária): a config gerada segue
+  declarando `run_as_root = true` (ver o próximo item) e
+  a árvore da instância é montada gravável.
 - Rodar como root exige **`run_as_root = true`** na
   config gerada (ticket #21): sem a opção, o `mod_posix`
   do 0.12.4 recusa root na carga do módulo e a recusa
@@ -110,9 +111,10 @@ três de pé.
   descartável, em loopback, numa VM selada, então a
   opção é declarada na config e o motivo mora aqui.
   Defesa complementar no driver: toda chamada ao
-  `prosodyctl` tem prazo da bancada (60 s, com leitores
-  dedicados drenando os pipes) — quem decide o prazo é
-  a bancada, não a ferramenta.
+  runtime de contêineres tem prazo da bancada (módulo
+  `conteiner`, com leitores dedicados drenando os
+  pipes) — quem decide o prazo é a bancada, não a
+  ferramenta.
 - O fechamento do #21 (2026-12-26) provou a subida
   repetida com o conserto: 12 corridas da suíte do
   Prosody e diagnóstico isolado sem travamento nem
