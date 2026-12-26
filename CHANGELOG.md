@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Trilha MUC na matriz (ticket #27): a trilha
+  `c2s:burburinho-muc` mede MUC1 (descoberta), MUC2
+  (entrar/sair/presença) e MUC3 (persistência e
+  configuração) contra o Burburinho descartável no
+  commit do degrau 4 (c2f3d02, via a sobreposição do
+  driver, sem mexer no pino das outras trilhas);
+  MUC4–MUC8 estreiam `aguardando SUT` com gate nos
+  burburinho#75–#79. Cadastro em `docs/muc.md`,
+  estreia no pacote `2026-12-26-muc-burburinho`.
 - Trilhas de ProtoXEPs como cenários da matriz
   (ticket #24): o cadastro de `docs/xeps.md` vira
   dado do instrumento (`src/rodada/censo.rs`) nas
