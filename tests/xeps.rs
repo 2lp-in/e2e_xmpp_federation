@@ -9,7 +9,7 @@ use e2e_xmpp_federation::rodada::censo::{
     catalogo_cliente, catalogo_servidor, censo_burburinho, censo_cochicho,
 };
 use e2e_xmpp_federation::rodada::matriz::consolidar_matriz;
-use e2e_xmpp_federation::rodada::{Trilha, escrever_pacote, executar_rodada};
+use e2e_xmpp_federation::rodada::{Trilha, escrever_pacote, executar_rodada, placar_matriz};
 use std::path::PathBuf;
 
 const CODIGOS: [&str; 19] = [
@@ -35,7 +35,11 @@ fn catalogo_do_servidor_tem_as_19_linhas_sem_implementacao() {
                     linha.funcao
                 );
             }
-            outro => panic!("{} devia ser censo, veio {:?}", linha.funcao, outro.rotulo()),
+            outro => panic!(
+                "{} devia ser censo, veio {:?}",
+                linha.funcao,
+                outro.rotulo()
+            ),
         }
     }
 }
@@ -54,7 +58,11 @@ fn catalogo_do_cliente_aguarda_o_harness_do_cochicho() {
                     linha.funcao
                 );
             }
-            outro => panic!("{} devia aguardar SUT, veio {:?}", linha.funcao, outro.rotulo()),
+            outro => panic!(
+                "{} devia aguardar SUT, veio {:?}",
+                linha.funcao,
+                outro.rotulo()
+            ),
         }
     }
     let codigos_cliente: Vec<&str> = linhas.iter().map(|l| l.funcao).collect();
@@ -88,8 +96,8 @@ fn trilhas_de_censo_nao_tem_falha_e_entram_na_matriz() {
         "runner --trilha c2s:burburinho-protoxeps --trilha c2s:cochicho-protoxeps",
     )
     .expect("pacote do censo");
-    let entradas = consolidar_matriz(&sessoes, &raiz.join("matriz-consolidada.md"))
-        .expect("consolida");
+    let entradas =
+        consolidar_matriz(&sessoes, &raiz.join("matriz-consolidada.md")).expect("consolida");
     assert_eq!(entradas.len(), 38);
     assert_eq!(
         entradas
@@ -105,6 +113,22 @@ fn trilhas_de_censo_nao_tem_falha_e_entram_na_matriz() {
             .count(),
         19
     );
+}
+
+#[test]
+fn nomes_das_trilhas_e_placar_da_rodada_de_censo() {
+    assert_eq!(Trilha::CensoBurburinho.nome(), "c2s:burburinho-protoxeps");
+    assert_eq!(Trilha::CensoCochicho.nome(), "c2s:cochicho-protoxeps");
+    let rodada = executar_rodada(vec![Trilha::CensoBurburinho, Trilha::CensoCochicho]);
+    let placar = placar_matriz(&rodada);
+    // As funções fora da coreografia canônica aparecem
+    // na matriz do placar, com os dois estados de censo.
+    assert!(placar.contains("| CI1 |"), "placar sem a linha CI1:\n{placar}");
+    assert!(placar.contains("sem implementação"), "{placar}");
+    assert!(placar.contains("aguardando SUT"), "{placar}");
+    // E nenhuma função canônica ausente da rodada
+    // entra na tabela.
+    assert!(!placar.contains("| C1 |"), "{placar}");
 }
 
 fn dir_temporaria() -> PathBuf {
