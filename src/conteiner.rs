@@ -455,4 +455,233 @@ mod testes {
         assert!(ok.contains("senha-de-teste"), "{ok}");
         unsafe { limpar_podman() };
     }
+
+    /// Um podman falso que registra cada invocação num
+    /// arquivo de log e responde pelo roteiro dado.
+    fn podman_registrando(roteiro: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "e2e-conteiner-reg-{}-{}",
+            std::process::id(),
+            roteiro.len()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir do falso");
+        let log = dir.join("chamadas.log");
+        let bin = dir.join("podman-falso");
+        std::fs::write(
+            &bin,
+            format!("#!/bin/sh\necho \"$@\" >> '{}'\n{roteiro}\n", log.display()),
+        )
+        .expect("falso");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("permissão");
+        (bin, log)
+    }
+
+    #[test]
+    fn existe_traduz_as_saidas_do_runtime() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let bin = podman_falso("exit 0");
+        unsafe { definir_podman(&bin) };
+        assert!(existe("e2e-x").expect("existe"), "exit 0 é presença");
+
+        let bin = podman_falso("exit 1");
+        unsafe { definir_podman(&bin) };
+        assert!(!existe("e2e-x").expect("não existe"), "exit 1 é ausência");
+
+        // Qualquer outra saída é erro de comunicação —
+        // nunca ausência presumida.
+        let bin = podman_falso("echo pane >&2\nexit 3");
+        unsafe { definir_podman(&bin) };
+        assert!(existe("e2e-x").is_err(), "exit 3 é erro");
+        unsafe { limpar_podman() };
+    }
+
+    #[test]
+    fn rotulo_le_existencia_antes_do_inspect() {
+        let _g = CADEADO.lock().expect("cadeado");
+        // Sem imagem: None, sem erro.
+        let bin = podman_falso("if [ \"$1 $2\" = \"image exists\" ]; then exit 1; fi\nexit 125");
+        unsafe { definir_podman(&bin) };
+        assert_eq!(
+            rotulo_imagem("localhost/x:1", "org.e2e.commit").expect("sem imagem"),
+            None
+        );
+
+        // Com imagem e rótulo: o valor.
+        let bin = podman_falso(
+            "if [ \"$1 $2\" = \"image exists\" ]; then exit 0; fi\necho valor-do-rotulo",
+        );
+        unsafe { definir_podman(&bin) };
+        assert_eq!(
+            rotulo_imagem("localhost/x:1", "org.e2e.commit").expect("com rótulo"),
+            Some("valor-do-rotulo".to_string())
+        );
+
+        // Com imagem e sem rótulo: None.
+        let bin =
+            podman_falso("if [ \"$1 $2\" = \"image exists\" ]; then exit 0; fi\necho '<no value>'");
+        unsafe { definir_podman(&bin) };
+        assert_eq!(
+            rotulo_imagem("localhost/x:1", "org.e2e.commit").expect("sem rótulo"),
+            None
+        );
+
+        // Erro do runtime na existência (nem 0 nem 1):
+        // erro devolvido, nunca ausência presumida.
+        let bin = podman_falso("echo pane >&2\nexit 3");
+        unsafe { definir_podman(&bin) };
+        assert!(
+            rotulo_imagem("localhost/x:1", "org.e2e.commit").is_err(),
+            "exit 3 na existência é erro"
+        );
+        unsafe { limpar_podman() };
+    }
+
+    #[test]
+    fn subir_e_descartavel_montam_a_linha_da_bancada() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let (bin, _log) = podman_registrando("echo \"$@\"");
+        unsafe { definir_podman(&bin) };
+        let montagens = [Montagem {
+            origem: PathBuf::from("/tmp/inst"),
+            destino: PathBuf::from("/tmp/inst"),
+            somente_leitura: false,
+        }];
+        let ambiente_caminho = PathBuf::from("/tmp/inst/ca.crt");
+        let saida = subir_destacado(
+            "e2e-x",
+            "localhost/img:1",
+            &montagens,
+            &[("SSL_CERT_FILE", &ambiente_caminho)],
+            &["prosody".to_string(), "-F".to_string()],
+        )
+        .expect("subir");
+        for trecho in [
+            "run -d --name e2e-x",
+            "--network host",
+            "--cgroups=disabled",
+            "/proc:/proc:rw",
+            "/tmp/inst:/tmp/inst",
+            "SSL_CERT_FILE=/tmp/inst/ca.crt",
+            "localhost/img:1",
+            "prosody -F",
+        ] {
+            assert!(saida.contains(trecho), "faltou {trecho:?} em {saida}");
+        }
+
+        let saida = executar_descartavel(
+            "localhost/img:1",
+            &montagens,
+            &[],
+            &["user".to_string(), "add".to_string()],
+            Some(b"senha\n"),
+        )
+        .expect("descartável");
+        assert!(saida.contains("run --rm -i"), "{saida}");
+        assert!(saida.contains("user add"), "{saida}");
+        unsafe { limpar_podman() };
+    }
+
+    #[test]
+    fn parar_remover_para_e_remove_pelo_nome() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let (bin, log) = podman_registrando("exit 0");
+        unsafe { definir_podman(&bin) };
+        parar_remover("e2e-x");
+        let chamadas = std::fs::read_to_string(&log).expect("log de chamadas");
+        assert!(chamadas.contains("stop -t 2 e2e-x"), "{chamadas}");
+        assert!(chamadas.contains("rm -f e2e-x"), "{chamadas}");
+        unsafe { limpar_podman() };
+    }
+
+    #[test]
+    fn garantir_imagem_importa_com_os_rotulos_do_artefato() {
+        let _g = CADEADO.lock().expect("cadeado");
+        // O runtime falso diz que a imagem não existe e
+        // aceita o import; o log guarda a linha chamada.
+        let (bin, log) =
+            podman_registrando("if [ \"$1 $2\" = \"image exists\" ]; then exit 1; fi\nexit 0");
+        unsafe { definir_podman(&bin) };
+        let staging =
+            std::env::temp_dir().join(format!("e2e-conteiner-img-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&staging);
+        let commit = "aaaaaaaabbbbbbbbccccccccdddddddd00001111";
+        let imagem = garantir_imagem_burburinho(commit, Path::new("/bin/true"), "cafe", &staging)
+            .expect("imagem garantida");
+        assert_eq!(imagem, "localhost/e2e-burburinho:aaaaaaaabbbb");
+        let chamadas = std::fs::read_to_string(&log).expect("log de chamadas");
+        assert!(chamadas.contains("import"), "{chamadas}");
+        assert!(
+            chamadas.contains(&format!("org.e2e.commit={commit}")),
+            "{chamadas}"
+        );
+        assert!(chamadas.contains("org.e2e.sha256=cafe"), "{chamadas}");
+        // A rootfs montada carrega o binário e a closure
+        // de bibliotecas dele — imagem sem biblioteca é
+        // artefato quebrado, não atalho.
+        let raiz = staging.join("rootfs");
+        assert!(
+            raiz.join("usr/local/bin/burburinho").exists(),
+            "binário na rootfs"
+        );
+        let mut tem_biblioteca = false;
+        for entrada in std::fs::read_dir(raiz.join("lib/x86_64-linux-gnu"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if entrada.file_name().to_string_lossy().contains(".so") {
+                tem_biblioteca = true;
+            }
+        }
+        if !tem_biblioteca && let Ok(rd) = std::fs::read_dir(raiz.join("lib64")) {
+            tem_biblioteca = rd
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().contains(".so"));
+        }
+        assert!(tem_biblioteca, "closure de bibliotecas na rootfs");
+        let _ = std::fs::remove_dir_all(&staging);
+        unsafe { limpar_podman() };
+    }
+
+    #[test]
+    fn garantir_imagem_reusa_a_etiquetada_e_reconstroi_a_errada() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let commit = "aaaaaaaabbbbbbbbccccccccdddddddd00001111";
+        let staging =
+            std::env::temp_dir().join(format!("e2e-conteiner-img2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&staging);
+
+        // Imagem presente com o rótulo do commit: reusa
+        // sem importar de novo.
+        let roteiro =
+            format!("if [ \"$1 $2\" = \"image exists\" ]; then exit 0; fi\necho {commit}");
+        let (bin, log) = podman_registrando(&roteiro);
+        unsafe { definir_podman(&bin) };
+        let imagem = garantir_imagem_burburinho(commit, Path::new("/bin/true"), "cafe", &staging)
+            .expect("reuso");
+        assert_eq!(imagem, "localhost/e2e-burburinho:aaaaaaaabbbb");
+        let chamadas = std::fs::read_to_string(&log).expect("log de chamadas");
+        assert!(
+            !chamadas.contains("import"),
+            "reuso não importa: {chamadas}"
+        );
+
+        // Imagem presente com rótulo de outro commit:
+        // reconstrói (importa), nunca aceita a errada.
+        let (bin, log) = podman_registrando(
+            "if [ \"$1 $2\" = \"image exists\" ]; then exit 0; fi\necho outro-commit-qualquer",
+        );
+        unsafe { definir_podman(&bin) };
+        garantir_imagem_burburinho(commit, Path::new("/bin/true"), "cafe", &staging)
+            .expect("reconstrução");
+        let chamadas = std::fs::read_to_string(&log).expect("log de chamadas");
+        assert!(
+            chamadas.contains("import"),
+            "rótulo errado reconstrói: {chamadas}"
+        );
+        let _ = std::fs::remove_dir_all(&staging);
+        unsafe { limpar_podman() };
+    }
 }
