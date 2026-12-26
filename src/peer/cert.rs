@@ -255,3 +255,21 @@ pub fn folha_e_do_dominio(folha_der: &[u8], dominio: &str) -> bool {
     };
     cert.verify_is_valid_for_subject_name(&nome).is_ok()
 }
+
+#[cfg(test)]
+mod testes {
+    use super::janela;
+
+    #[test]
+    fn janela_e_a_registrada_2020_2035() {
+        // A janela é um fato medido contra o ejabberd
+        // (o pkix morre com o padrão 1975–4096 do rcgen):
+        // esvaziar esta função devolve o padrão e o
+        // defeito volta — este teste é quem cobra.
+        let mut params = rcgen::CertificateParams::new(vec!["x.test".to_string()])
+            .expect("params de teste");
+        janela(&mut params);
+        assert_eq!(params.not_before, rcgen::date_time_ymd(2020, 1, 1));
+        assert_eq!(params.not_after, rcgen::date_time_ymd(2035, 1, 1));
+    }
+}
