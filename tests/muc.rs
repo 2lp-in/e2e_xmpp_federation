@@ -23,6 +23,7 @@ fn trava() -> std::sync::MutexGuard<'static, ()> {
 #[test]
 fn trilha_muc_mede_o_entregue_e_aguarda_o_resto() {
     let _trava = trava();
+    assert_eq!(Trilha::MucBurburinho.nome(), "c2s:burburinho-muc");
     let rodada = executar_rodada(vec![Trilha::MucBurburinho]);
     assert_eq!(rodada.codigo_saida(), 0, "{rodada:?}");
     let t = &rodada.trilhas[0];

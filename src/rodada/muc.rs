@@ -216,18 +216,31 @@ fn burburinho_muc_no_commit() -> TrilhaResultado {
         alice.entrar_sala(SALA1, "alice").map_err(erro_agente)?;
         let bob = e.bob.as_mut().unwrap();
         bob.entrar_sala(SALA1, "bob").map_err(erro_agente)?;
-        bob.esperar_ocupante(SALA1, "alice", None)
-            .map_err(erro_agente)?;
+        // O conteúdo da presença recebida é conferido,
+        // não só a chegada: é ele que diz de quem é.
+        let vista = bob.esperar_ocupante(SALA1, "alice", None).map_err(erro_agente)?;
+        if !vista.contains(&format!("{SALA1}/alice")) {
+            return Err(format!("a presença vista pelo bob não é da alice: {vista}"));
+        }
         let alice = e.alice.as_mut().unwrap();
-        alice
+        let vista = alice
             .esperar_ocupante(SALA1, "bob", None)
             .map_err(erro_agente)?;
+        if !vista.contains(&format!("{SALA1}/bob")) {
+            return Err(format!("a presença vista pela alice não é do bob: {vista}"));
+        }
         let bob = e.bob.as_mut().unwrap();
-        bob.sair_sala(SALA1, "bob").map_err(erro_agente)?;
+        let eco = bob.sair_sala(SALA1, "bob").map_err(erro_agente)?;
+        if !eco.contains(&format!("{SALA1}/bob")) || !eco.contains("unavailable") {
+            return Err(format!("o eco da saída do bob veio errado: {eco}"));
+        }
         let alice = e.alice.as_mut().unwrap();
-        alice
+        let vista = alice
             .esperar_ocupante(SALA1, "bob", Some("unavailable"))
             .map_err(erro_agente)?;
+        if !vista.contains(&format!("{SALA1}/bob")) || !vista.contains("unavailable") {
+            return Err(format!("a saída anunciada pra alice veio errada: {vista}"));
+        }
         Ok("alice e bob se veem como ocupantes; a saída do bob é anunciada".to_string())
     });
 
