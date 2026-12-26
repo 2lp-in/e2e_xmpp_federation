@@ -121,6 +121,104 @@ fn consolidacao_preserva_historico_e_atualiza_so_a_visao() {
 }
 
 #[test]
+fn nome_de_pacote_malformado_nao_vira_data() {
+    // A data do pacote só existe na forma completa
+    // AAAA-MM-DD-<id>: nome que satisfaz parte das
+    // condições não carrega data nenhuma.
+    let base = dir_temporaria("data-malformada");
+    for nome in [
+        "2026-12-25",
+        "abcd-12-25-x",
+        "2026/12/25-x",
+        "2026-1x-25-y",
+        "2026-12-2x-y",
+        "202612-25-dezembro",
+    ] {
+        let pacote = escreve_pacote(&base, nome, PLACAR_INAUGURAL);
+        let entradas = ler_pacote(&pacote).expect("lê pacote");
+        assert_eq!(entradas[0].data, "data não declarada", "nome: {nome}");
+    }
+    let pacote = escreve_pacote(&base, "2026-12-25-bem-formado", PLACAR_INAUGURAL);
+    let entradas = ler_pacote(&pacote).expect("lê pacote");
+    assert_eq!(entradas[0].data, "2026-12-25");
+}
+
+#[test]
+fn funcoes_novas_ordenam_depois_das_canonicas_e_entre_si() {
+    let base = dir_temporaria("ordem");
+    let placar = "\
+# Placar da rodada 2026-12-26-ordem
+
+## Trilha c2s:exemplo — Servidor Exemplo 1.0
+
+- **ZZ9** (c2s): passa — função nova z
+- **C2** (c2s): passa — bind
+- **AA0** (c2s): passa — função nova a
+- **C1** (c2s): passa — login
+";
+    escreve_pacote(&base, "2026-12-26-ordem", placar);
+    let saida =
+        base.parent()
+            .expect("pai")
+            .join(format!("matriz-{}-{}.md", std::process::id(), "ordem"));
+    consolidar_matriz(&base, &saida).expect("consolida");
+    let matriz = std::fs::read_to_string(&saida).expect("matriz");
+    let pos = |f: &str| matriz.find(&format!("| {f} |")).expect("linha da função");
+    assert!(pos("C1") < pos("C2"), "{matriz}");
+    assert!(pos("C2") < pos("AA0"), "{matriz}");
+    assert!(pos("AA0") < pos("ZZ9"), "{matriz}");
+}
+
+#[test]
+fn celula_de_censo_na_visao_atual_carrega_o_detalhe_e_a_contagem() {
+    let base = dir_temporaria("censo-visao");
+    escreve_pacote(&base, "2026-12-26-nova", PLACAR_NOVO);
+    let saida =
+        base.parent()
+            .expect("pai")
+            .join(format!("matriz-{}-{}.md", std::process::id(), "censo"));
+    consolidar_matriz(&base, &saida).expect("consolida");
+    let matriz = std::fs::read_to_string(&saida).expect("matriz");
+    // O detalhe do censo (a fonte, a espera nomeada)
+    // faz parte da célula na visão atual.
+    assert!(
+        matriz.contains("sem implementação · 2026-12-26 · [pacote](sessions/2026-12-26-nova/placar.md) · fonte: manifesto do SUT"),
+        "{matriz}"
+    );
+    assert!(
+        matriz.contains("aguardando SUT · 2026-12-26 · [pacote](sessions/2026-12-26-nova/placar.md) · depende de exemplo#12"),
+        "{matriz}"
+    );
+    // A contagem por estado é a contagem de verdade.
+    assert!(matriz.contains("- Visão atual — passa: 1"), "{matriz}");
+    assert!(
+        matriz.contains("- Visão atual — sem implementação: 1"),
+        "{matriz}"
+    );
+    assert!(
+        matriz.contains("- Visão atual — aguardando SUT: 1"),
+        "{matriz}"
+    );
+}
+
+#[test]
+fn diretorio_sem_placar_nao_e_pacote() {
+    // Um diretório vizinho sem placar.md (artefato de
+    // outra ferramenta, pacote pela metade) não é
+    // pacote: a consolidação o ignora em vez de quebrar.
+    let base = dir_temporaria("sem-placar");
+    std::fs::create_dir_all(base.join("2026-12-26-pela-metade")).expect("dir vazio");
+    escreve_pacote(&base, "2026-12-25-inaugural", PLACAR_INAUGURAL);
+    let saida = base.parent().expect("pai").join(format!(
+        "matriz-{}-{}.md",
+        std::process::id(),
+        "sem-placar"
+    ));
+    let entradas = consolidar_matriz(&base, &saida).expect("consolida ignorando o vizinho");
+    assert_eq!(entradas.len(), 2);
+}
+
+#[test]
 fn escrever_pacote_novo_tambem_atualiza_a_matriz() {
     let raiz = dir_temporaria("integracao");
     let sessoes = raiz.join("sessions");
