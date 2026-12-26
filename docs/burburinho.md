@@ -224,6 +224,9 @@ deste ticket; defeito da bancada se corrige aqui.
 
 Suíte completa verde (67/67): contrato com a guarda
 do #67, rodada c2s C1–C8 com a guarda do #68 no
+C7-chegada (a guarda virou medição de forma no #37,
+com a célula remedida pra `passa` contra a main
+pós-correção — ver a entrada do #68 acima),
 C7-chegada e o placar de tentativas do C1 à mostra
 (a corrida do #65 apareceu uma vez nesta execução:
 alice com 2 tentativas), rodada s2s nos três
