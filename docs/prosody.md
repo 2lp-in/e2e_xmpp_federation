@@ -113,6 +113,15 @@ três de pé.
   `prosodyctl` tem prazo da bancada (60 s, com leitores
   dedicados drenando os pipes) — quem decide o prazo é
   a bancada, não a ferramenta.
+- O fechamento do #21 (2026-12-26) provou a subida
+  repetida com o conserto: 12 corridas da suíte do
+  Prosody e diagnóstico isolado sem travamento nem
+  falha rápida, e o teste de regressão
+  `config_de_bancada_declara_run_as_root` trava a
+  forma observável (config declarada + pidfile). Sem o
+  conserto, o mesmo teste reproduz o defeito ao vivo:
+  a subida fica presa no `prosodyctl` por tempo
+  indefinido.
 
 ## Rodadas do aceite (tests/prosody.rs)
 
