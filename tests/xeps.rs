@@ -123,7 +123,10 @@ fn nomes_das_trilhas_e_placar_da_rodada_de_censo() {
     let placar = placar_matriz(&rodada);
     // As funções fora da coreografia canônica aparecem
     // na matriz do placar, com os dois estados de censo.
-    assert!(placar.contains("| CI1 |"), "placar sem a linha CI1:\n{placar}");
+    assert!(
+        placar.contains("| CI1 |"),
+        "placar sem a linha CI1:\n{placar}"
+    );
     assert!(placar.contains("sem implementação"), "{placar}");
     assert!(placar.contains("aguardando SUT"), "{placar}");
     // E nenhuma função canônica ausente da rodada
