@@ -17,7 +17,9 @@ use e2e_xmpp_federation::driver::{
     ProvaDesmontagem,
 };
 use e2e_xmpp_federation::falso::DriverFalso;
-use e2e_xmpp_federation::rodada::{MAX_TENTATIVAS, Resultado, TrilhaResultado, com_repeticao};
+use e2e_xmpp_federation::rodada::{
+    MAX_TENTATIVAS, Resultado, Trilha, TrilhaResultado, com_repeticao, executar_rodada,
+};
 use std::sync::Mutex;
 
 /// Os testes de trilha deste arquivo sobem servidores
@@ -192,12 +194,74 @@ fn disco_esgotado_falha_a_mostra_com_as_tentativas() {
 fn disco_nao_repete_erro_que_nao_e_de_prazo() {
     let mut d = DiscoInstavel::novo(usize::MAX, true);
     let rel = executar_suite(&mut d, &pedido());
-    assert!(
-        matches!(rel.resultado(ITEM_DISCO), Some(Err(_))),
-        "erro duro reprova o item: {:?}",
-        rel.resultado(ITEM_DISCO)
-    );
+    let ev = match rel.resultado(ITEM_DISCO) {
+        Some(Err(ev)) => ev.clone(),
+        outro => panic!("erro duro devia reprovar o item: {outro:?}"),
+    };
     assert_eq!(d.chamadas, 1, "erro que não é de prazo não repete");
+    assert!(
+        ev.contains("sem starttls") && !ev.contains("tentativas"),
+        "a evidência é a do erro original, sem registro de tentativas: {ev}"
+    );
+}
+
+#[test]
+fn disco_da_trilha_de_contrato_repete_o_timeout_e_passa() {
+    let rodada = executar_rodada(vec![Trilha::Contrato {
+        nome: "contrato:instavel".to_string(),
+        driver: Box::new(DiscoInstavel::novo(2, false)),
+        pedido: pedido(),
+        divergencia_disco: None,
+    }]);
+    let t = rodada.trilha("contrato:instavel").expect("trilha");
+    let c = t.celula(ITEM_DISCO).expect("célula disco");
+    assert!(
+        matches!(c.resultado, Resultado::Passa),
+        "o disco devia passar na terceira tentativa: {}",
+        c.evidencia
+    );
+}
+
+#[test]
+fn disco_da_trilha_de_contrato_esgotado_falha_com_tentativas() {
+    let rodada = executar_rodada(vec![Trilha::Contrato {
+        nome: "contrato:mudo".to_string(),
+        driver: Box::new(DiscoInstavel::novo(usize::MAX, false)),
+        pedido: pedido(),
+        divergencia_disco: None,
+    }]);
+    let t = rodada.trilha("contrato:mudo").expect("trilha");
+    let c = t.celula(ITEM_DISCO).expect("célula disco");
+    assert!(
+        matches!(c.resultado, Resultado::Falha(_)),
+        "o disco devia falhar no esgotamento: {c:?}"
+    );
+    assert!(
+        c.evidencia.contains("após 5 tentativas"),
+        "a falha registra as tentativas: {}",
+        c.evidencia
+    );
+}
+
+#[test]
+fn disco_da_trilha_de_contrato_nao_repete_erro_que_nao_e_de_prazo() {
+    let rodada = executar_rodada(vec![Trilha::Contrato {
+        nome: "contrato:duro".to_string(),
+        driver: Box::new(DiscoInstavel::novo(usize::MAX, true)),
+        pedido: pedido(),
+        divergencia_disco: None,
+    }]);
+    let t = rodada.trilha("contrato:duro").expect("trilha");
+    let c = t.celula(ITEM_DISCO).expect("célula disco");
+    assert!(
+        matches!(c.resultado, Resultado::Falha(_)),
+        "erro duro devia reprovar o disco: {c:?}"
+    );
+    assert!(
+        !c.evidencia.contains("tentativas"),
+        "a evidência é a do erro original, sem registro de tentativas: {}",
+        c.evidencia
+    );
 }
 
 // —————————————— O C5 nas trilhas reais ——————————————

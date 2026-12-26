@@ -56,6 +56,13 @@ fn erro_agente(e: ErroAgente) -> String {
     format!("{e:?}")
 }
 
+/// O predicado da régua pros passos do agente: só o
+/// prazo nomeado da espera repete — qualquer outro
+/// erro do agente encerra o passo na hora.
+fn eh_prazo_do_agente(erro: &ErroAgente) -> bool {
+    erro.codigo() == "ERR_TIMEOUT_PASSO"
+}
+
 /// O corpo da mensagem offline do C5 na tentativa `n`:
 /// a primeira usa o corpo canônico da trilha; as
 /// seguintes levam o sufixo da tentativa, pra entrega
@@ -76,7 +83,7 @@ fn corpo_offline(base: &str, tentativa: u32) -> String {
 /// tentativas na evidência; qualquer outro erro passa
 /// como veio, com o código e o passo dele.
 fn erro_esgotado(erro: ErroAgente, tentativas: u32) -> ErroAgente {
-    if erro.codigo() == "ERR_TIMEOUT_PASSO" {
+    if erro.codigo() == "ERR_TIMEOUT_PASSO" && tentativas > 1 {
         ErroAgente::novo(
             erro.passo(),
             "ERR_TIMEOUT_PASSO",
@@ -236,7 +243,7 @@ pub fn prosody() -> TrilhaResultado {
         // assentar, mandar o corpo da tentativa, voltar
         // e receber), e só o prazo da espera repete.
         let (ev, _) = com_repeticao(
-            |erro: &ErroAgente| erro.codigo() == "ERR_TIMEOUT_PASSO",
+            eh_prazo_do_agente,
             |tentativa| -> Result<String, ErroAgente> {
                 let mut bob = e.bob.take().ok_or_else(|| {
                     ErroAgente::novo("C5", "ERR_CONEXAO", "bob ausente no estado")
@@ -533,7 +540,7 @@ pub fn burburinho() -> TrilhaResultado {
         // assentar, mandar o corpo da tentativa, voltar
         // e receber), e só o prazo da espera repete.
         let (ev, _) = com_repeticao(
-            |erro: &ErroAgente| erro.codigo() == "ERR_TIMEOUT_PASSO",
+            eh_prazo_do_agente,
             |tentativa| -> Result<String, ErroAgente> {
                 let mut bob = e.bob.take().ok_or_else(|| {
                     ErroAgente::novo("C5", "ERR_CONEXAO", "bob ausente no estado")
@@ -709,4 +716,79 @@ pub fn burburinho() -> TrilhaResultado {
     let logs = r.estado.d.coletar_logs().unwrap_or_default();
     let prova = r.estado.d.desmontar();
     encerrar(r, "c2s:burburinho", sut, logs, prova)
+}
+
+#[cfg(test)]
+mod testes_regua_c5 {
+    use super::{corpo_offline, eh_prazo_do_agente, erro_esgotado};
+    use crate::agente::ErroAgente;
+
+    #[test]
+    fn o_prazo_do_agente_e_so_o_timeout_nomeado() {
+        assert!(eh_prazo_do_agente(&ErroAgente::novo(
+            "C5",
+            "ERR_TIMEOUT_PASSO",
+            "timeout"
+        )));
+        assert!(!eh_prazo_do_agente(&ErroAgente::novo(
+            "C5",
+            "ERR_CONEXAO",
+            "bob ausente no estado"
+        )));
+        assert!(!eh_prazo_do_agente(&ErroAgente::novo("C1", "ERR_TLS", "x")));
+    }
+
+    #[test]
+    fn corpo_da_primeira_tentativa_e_o_canonico() {
+        assert_eq!(
+            corpo_offline("guardada no burburinho", 1),
+            "guardada no burburinho"
+        );
+        assert_eq!(corpo_offline("guardada no prosody", 1), "guardada no prosody");
+    }
+
+    #[test]
+    fn corpo_das_seguintes_leva_o_sufixo_da_tentativa() {
+        assert_eq!(
+            corpo_offline("guardada no burburinho", 2),
+            "guardada no burburinho (tentativa 2)"
+        );
+        assert_eq!(
+            corpo_offline("guardada no prosody", 5),
+            "guardada no prosody (tentativa 5)"
+        );
+    }
+
+    #[test]
+    fn prazo_esgotado_registra_as_tentativas_e_a_ultima_espera() {
+        let e = ErroAgente::novo("C4", "ERR_TIMEOUT_PASSO", "nada que casasse chegou no prazo");
+        let f = erro_esgotado(e, 5);
+        assert_eq!(f.codigo(), "ERR_TIMEOUT_PASSO");
+        assert!(
+            f.evidencia().contains("em 5 tentativas"),
+            "{}",
+            f.evidencia()
+        );
+        assert!(
+            f.evidencia().contains("nada que casasse chegou no prazo"),
+            "{}",
+            f.evidencia()
+        );
+    }
+
+    #[test]
+    fn prazo_sem_repeticao_passa_como_veio() {
+        let e = ErroAgente::novo("C4", "ERR_TIMEOUT_PASSO", "timeout");
+        let f = erro_esgotado(e, 1);
+        assert_eq!(f.codigo(), "ERR_TIMEOUT_PASSO");
+        assert_eq!(f.evidencia(), "timeout");
+    }
+
+    #[test]
+    fn erro_duro_passa_como_veio_mesmo_com_tentativas() {
+        let e = ErroAgente::novo("C5", "ERR_CONEXAO", "bob ausente no estado");
+        let f = erro_esgotado(e, 3);
+        assert_eq!(f.codigo(), "ERR_CONEXAO");
+        assert_eq!(f.evidencia(), "bob ausente no estado");
+    }
 }
