@@ -353,3 +353,14 @@ A leitura recomendada é sempre nesta ordem:
 - Tickets futuros de SUT, cliente, bouncer ou XEP usam
   esta chave de trilha e estes estados; formato novo é
   emenda da spec, não convenção local de um ticket.
+
+## 11. Aceite do #22
+
+Este adendo cobre os quatro pontos do escopo do ticket:
+define os eixos e a chave completa da trilha; define a
+matriz em visão atual e histórico, sem reescrever
+placares ou pacotes antigos; liga a consolidação ao
+pacote de auditoria de cada rodada; e define como XEPs,
+ProtoXEPs e a família MUC viram linhas de função e
+trilhas próprias. A implementação da consolidação é o
+ticket #23, não este adendo.
