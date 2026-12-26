@@ -4,8 +4,8 @@
 //!
 //! A instância é um processo `prosody` por provisionamento,
 //! com diretório, config, dados, certificados e log próprios
-//! sob o temporário do sistema — nada toca a instalação do
-//! sistema além de executar o binário pinado.
+//! sob o temporário do sistema — o binário executado é o da
+//! instalação persistente do artefato pinado na home.
 
 use std::collections::HashSet;
 use std::fs;
@@ -32,12 +32,55 @@ use crate::peer::VarianteCert;
 use crate::peer::cert::{CaBancada, folha_autoassinada};
 
 /// A versão pinada do artefato (pacote Ubuntu 24.04). O
-/// provisionar confere o pacote instalado contra esta
-/// constante: a bancada roda o que está registrado, não o
-/// que a máquina tiver um dia.
+/// provisionar confere a instalação contra esta constante:
+/// a bancada roda o que está registrado, não o que a
+/// máquina tiver um dia.
 pub const VERSAO_PROSODY: &str = "0.12.4-1build3";
 
-const CTL: &str = "/usr/bin/prosodyctl";
+/// A instalação persistente do artefato pinado: a árvore
+/// extraída do pacote mora na home
+/// (`~/.local/prosody-<versão>/`), fora do alcance da
+/// restauração de pacotes do sistema — que removeu o
+/// pacote duas vezes e parou os tickets #6 e #23. O
+/// procedimento reproduzível é
+/// `scripts/instalar-prosody-persistente.sh`; a variável
+/// `E2E_PROSODY_HOME` troca a raiz da árvore quando
+/// apontada.
+fn base_prosody() -> PathBuf {
+    if let Some(dir) = std::env::var_os("E2E_PROSODY_HOME") {
+        return PathBuf::from(dir);
+    }
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    home.join(".local").join(format!("prosody-{VERSAO_PROSODY}"))
+}
+
+/// O `prosodyctl` da instalação persistente: o wrapper em
+/// `~/.local/bin` que roda o lançador da árvore com o Lua
+/// e os módulos da própria árvore.
+fn ctl_bin() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    home.join(".local").join("bin").join("prosodyctl")
+}
+
+/// A versão do artefato como o instalador a registrou: o
+/// marcador `VERSAO-PACOTE` da árvore, gravado dos
+/// metadados do próprio `.deb` na instalação.
+fn versao_instalada() -> Result<String, ErroDriver> {
+    let marcador = base_prosody().join("VERSAO-PACOTE");
+    fs::read_to_string(&marcador)
+        .map(|t| t.trim().to_string())
+        .map_err(|e| {
+            ErroDriver::Provisionamento(format!(
+                "instalação persistente do prosody não encontrada ({}): {e}; \
+                 rode scripts/instalar-prosody-persistente.sh",
+                marcador.display()
+            ))
+        })
+}
 const USUARIO_SERVICO: &str = "bancada";
 
 static CONTADOR: AtomicU64 = AtomicU64::new(0);
@@ -202,7 +245,7 @@ fn porta_livre() -> Result<u16, ErroDriver> {
 }
 
 fn ctl(config: &Path, args: &[&str]) -> Result<String, String> {
-    let saida = Command::new(CTL)
+    let saida = Command::new(ctl_bin())
         .arg("--config")
         .arg(config)
         .args(args)
@@ -305,12 +348,11 @@ impl Driver for ProsodyDriver {
                 pedido.dominio
             )));
         }
-        // O artefato pinado é conferido, não presumido.
-        let versao = Command::new("dpkg-query")
-            .args(["-W", "-f=${Version}", "prosody"])
-            .output()
-            .map_err(|e| ErroDriver::Provisionamento(format!("dpkg-query: {e}")))?;
-        let versao = String::from_utf8_lossy(&versao.stdout).trim().to_string();
+        // O artefato pinado é conferido, não presumido:
+        // a versão registrada na instalação persistente
+        // da home, lida do marcador gravado dos metadados
+        // do próprio pacote.
+        let versao = versao_instalada()?;
         if versao != VERSAO_PROSODY {
             return Err(ErroDriver::Provisionamento(format!(
                 "prosody instalado é {versao:?}, o pinado é {VERSAO_PROSODY}"
