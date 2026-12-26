@@ -2,17 +2,17 @@
 //! do servidor real pinado, implementando o contrato do
 //! ticket #5. O desenho mora em `docs/prosody.md`.
 //!
-//! A instância é um processo `prosody` por provisionamento,
-//! com diretório, config, dados, certificados e log próprios
-//! sob o temporário do sistema — o binário executado é o da
-//! instalação persistente do artefato pinado na home.
+//! A instância é um contêiner descartável por
+//! provisionamento (ticket #39), com diretório, config,
+//! dados, certificados e log próprios sob o temporário
+//! do sistema, montados no contêiner no mesmo caminho —
+//! a imagem executada é a do artefato pinado
+//! (`docs/conteineres.md`).
 
 use std::collections::HashSet;
 use std::fs;
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -37,50 +37,36 @@ use crate::peer::cert::{CaBancada, folha_autoassinada};
 /// máquina tiver um dia.
 pub const VERSAO_PROSODY: &str = "0.12.4-1build3";
 
-/// A instalação persistente do artefato pinado: a árvore
-/// extraída do pacote mora na home
-/// (`~/.local/prosody-<versão>/`), fora do alcance da
-/// restauração de pacotes do sistema — que removeu o
-/// pacote duas vezes e parou os tickets #6 e #23. O
-/// procedimento reproduzível é
-/// `scripts/instalar-prosody-persistente.sh`; a variável
-/// `E2E_PROSODY_HOME` troca a raiz da árvore quando
-/// apontada.
-fn base_prosody() -> PathBuf {
-    if let Some(dir) = std::env::var_os("E2E_PROSODY_HOME") {
-        return PathBuf::from(dir);
+/// A imagem do artefato pinado no storage local do
+/// runtime: `localhost/e2e-prosody:<versão>`, construída
+/// pela receita de `scripts/construir-imagens-bancada.sh`
+/// da mesma closure de pacotes da antiga extração pra
+/// home (aposentada no ticket #39).
+fn imagem_prosody() -> String {
+    format!("localhost/e2e-prosody:{VERSAO_PROSODY}")
+}
+
+/// A versão do artefato como a receita a registrou: o
+/// rótulo `org.e2e.versao-pacote` da imagem, gravado dos
+/// metadados do próprio `.deb` na construção. O
+/// provisionar confere a imagem contra o pino e recusa
+/// versão diferente: a bancada roda o que está
+/// registrado, não o que a máquina tiver um dia.
+fn conferir_imagem() -> Result<(), ErroDriver> {
+    let imagem = imagem_prosody();
+    match crate::conteiner::rotulo_imagem(&imagem, "org.e2e.versao-pacote") {
+        Ok(Some(v)) if v == VERSAO_PROSODY => Ok(()),
+        Ok(Some(v)) => Err(ErroDriver::Provisionamento(format!(
+            "imagem do prosody é {v:?}, o pinado é {VERSAO_PROSODY}"
+        ))),
+        Ok(None) => Err(ErroDriver::Provisionamento(format!(
+            "imagem do prosody não encontrada ({imagem}); \
+             rode scripts/construir-imagens-bancada.sh"
+        ))),
+        Err(e) => Err(ErroDriver::Provisionamento(format!(
+            "conferindo a imagem do prosody: {e}"
+        ))),
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join(".local")
-        .join(format!("prosody-{VERSAO_PROSODY}"))
-}
-
-/// O `prosodyctl` da instalação persistente: o wrapper em
-/// `~/.local/bin` que roda o lançador da árvore com o Lua
-/// e os módulos da própria árvore.
-fn ctl_bin() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join(".local").join("bin").join("prosodyctl")
-}
-
-/// A versão do artefato como o instalador a registrou: o
-/// marcador `VERSAO-PACOTE` da árvore, gravado dos
-/// metadados do próprio `.deb` na instalação.
-fn versao_instalada() -> Result<String, ErroDriver> {
-    let marcador = base_prosody().join("VERSAO-PACOTE");
-    fs::read_to_string(&marcador)
-        .map(|t| t.trim().to_string())
-        .map_err(|e| {
-            ErroDriver::Provisionamento(format!(
-                "instalação persistente do prosody não encontrada ({}): {e}; \
-                 rode scripts/instalar-prosody-persistente.sh",
-                marcador.display()
-            ))
-        })
 }
 const USUARIO_SERVICO: &str = "bancada";
 
@@ -134,7 +120,7 @@ struct Instancia {
     dir: PathBuf,
     config: PathBuf,
     log: PathBuf,
-    pidfile: PathBuf,
+    container: String,
     dominio: String,
     enderecos: Enderecos,
     senha_servico: String,
@@ -245,133 +231,39 @@ fn porta_livre() -> Result<u16, ErroDriver> {
         .port())
 }
 
-/// O prazo da bancada pra qualquer chamada ao
-/// `prosodyctl`. Quem decide quanto a subida pode
-/// demorar é a bancada, não a ferramenta: no ticket #21
-/// o `prosodyctl start` ficou em espera eterna por um
-/// daemon que nunca daemonizou, e o driver, esperando o
-/// processo sem prazo, nunca voltou.
-const PRAZO_CTL: Duration = Duration::from_secs(60);
-
-fn ctl(config: &Path, args: &[&str]) -> Result<String, String> {
-    use std::io::Read;
-
-    let mut filho = Command::new(ctl_bin())
-        .arg("--config")
-        .arg(config)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("prosodyctl {args:?}: {e}"))?;
-
-    // Leitores dedicados drenam os dois pipes desde o
-    // nascimento do processo: a espera é pelo processo
-    // do `prosodyctl`, nunca pelo EOF dos pipes — um
-    // daemon que não daemoniza os segura abertos, e foi
-    // assim que a subida travou (ticket #21).
-    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
-    let canos: [Option<Box<dyn Read + Send>>; 2] = [
-        filho
-            .stdout
-            .take()
-            .map(|c| Box::new(c) as Box<dyn Read + Send>),
-        filho
-            .stderr
-            .take()
-            .map(|c| Box::new(c) as Box<dyn Read + Send>),
-    ];
-    for cano in canos.into_iter().flatten() {
-        let tx = tx.clone();
-        let mut cano = cano;
-        std::thread::spawn(move || {
-            let mut v = Vec::new();
-            let _ = cano.read_to_end(&mut v);
-            let _ = tx.send(v);
-        });
-    }
-    drop(tx);
-
-    let limite = Instant::now() + PRAZO_CTL;
-    let status = loop {
-        match filho.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) if Instant::now() < limite => {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Ok(None) => {
-                let _ = filho.kill();
-                let _ = filho.wait();
-                return Err(format!(
-                    "prosodyctl {args:?} excedeu o prazo de {}s da bancada e foi encerrado",
-                    PRAZO_CTL.as_secs()
-                ));
-            }
-            Err(e) => return Err(format!("prosodyctl {args:?}: {e}")),
-        }
-    };
-
-    // O processo encerrou e os pipes fecham com ele; a
-    // coleta tem uma graça curta pra um neto
-    // retardatário não segurar a bancada.
-    let mut texto = String::new();
-    for _ in 0..2 {
-        match rx.recv_timeout(Duration::from_secs(2)) {
-            Ok(v) => texto.push_str(&String::from_utf8_lossy(&v)),
-            Err(_) => break,
-        }
-    }
-    if status.success() {
-        Ok(texto)
-    } else {
-        Err(format!(
-            "prosodyctl {args:?} saiu {status}: {}",
-            texto.trim()
-        ))
-    }
-}
-
-fn liberar_permissoes(dir: &Path) -> Result<(), ErroDriver> {
-    // O daemon desce pra usuária `prosody` ao subir como
-    // root; a árvore da instância precisa ser atravessável
-    // e gravável por ela. É diretório temporário de bancada,
-    // apagado na desmontagem.
-    let meta =
-        fs::metadata(dir).map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?;
-    let modo = if meta.is_dir() { 0o777 } else { 0o666 };
-    fs::set_permissions(dir, fs::Permissions::from_mode(modo))
-        .map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?;
-    if meta.is_dir() {
-        for entrada in fs::read_dir(dir)
-            .map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?
-        {
-            let entrada =
-                entrada.map_err(|e| ErroDriver::Provisionamento(format!("permissoes: {e}")))?;
-            liberar_permissoes(&entrada.path())?;
-        }
-    }
-    Ok(())
-}
-
-/// Garante travessia (o+x) nos ancestrais do diretório da
-/// instância: se o temporário do sistema mora sob um
-/// diretório privado (ex.: TMPDIR apontando pra dentro da
-/// home), a usuária `prosody` não alcança a config e o
-/// daemon nem lê o arquivo — achado da linha de base da
-/// mutação do #6. Só acrescenta o bit de travessia; nunca
-/// remove permissão de ninguém.
-fn liberar_travessia(dir: &Path) -> Result<(), ErroDriver> {
-    let mut atual = dir.parent();
-    while let Some(p) = atual {
-        if let Ok(meta) = fs::metadata(p) {
-            let modo = meta.permissions().mode();
-            if modo & 0o001 == 0 {
-                let _ = fs::set_permissions(p, fs::Permissions::from_mode(modo | 0o001));
-            }
-        }
-        atual = p.parent();
-    }
-    Ok(())
+/// Registra uma conta na instância por um contêiner
+/// descartável com a mesma montagem dela: o `prosodyctl
+/// register` é escrita offline no diretório de dados, e
+/// entrar no contêiner da instância pediria `setns` —
+/// recusada pelo ambiente (ticket #39). Quem decide o
+/// prazo é a bancada, pela disciplina do módulo
+/// `conteiner` (a lição do ticket #21).
+fn registrar(
+    dir: &Path,
+    config: &Path,
+    usuario: &str,
+    dominio: &str,
+    senha: &str,
+) -> Result<String, String> {
+    crate::conteiner::executar_descartavel(
+        &imagem_prosody(),
+        &[crate::conteiner::Montagem {
+            origem: dir.to_path_buf(),
+            destino: dir.to_path_buf(),
+            somente_leitura: false,
+        }],
+        &[],
+        &[
+            "prosodyctl".to_string(),
+            "--config".to_string(),
+            config.display().to_string(),
+            "register".to_string(),
+            usuario.to_string(),
+            dominio.to_string(),
+            senha.to_string(),
+        ],
+        None,
+    )
 }
 
 fn ler_logs_do_arquivo(log: &Path) -> Vec<LinhaLog> {
@@ -413,27 +305,17 @@ impl Driver for ProsodyDriver {
             )));
         }
         // O artefato pinado é conferido, não presumido:
-        // a versão registrada na instalação persistente
-        // da home, lida do marcador gravado dos metadados
-        // do próprio pacote.
-        let versao = versao_instalada()?;
-        if versao != VERSAO_PROSODY {
-            return Err(ErroDriver::Provisionamento(format!(
-                "prosody instalado é {versao:?}, o pinado é {VERSAO_PROSODY}"
-            )));
-        }
+        // a versão registrada no rótulo da imagem, gravada
+        // dos metadados do próprio pacote na construção.
+        conferir_imagem()?;
 
         let n = CONTADOR.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!("e2e-prosody-{}-{n}", std::process::id()));
         let resultado = self.subir_instancia(&dir, pedido);
         if let Err(e) = resultado {
             // Provisionamento que falhou não deixa instância
-            // pela metade: para o processo se subiu e apaga
-            // a árvore.
-            let config = dir.join("prosody.cfg.lua");
-            if config.exists() {
-                let _ = ctl(&config, &["stop"]);
-            }
+            // pela metade: a subida já derrubou o contêiner
+            // dela; aqui some a árvore.
             let _ = fs::remove_dir_all(&dir);
             return Err(e);
         }
@@ -454,7 +336,7 @@ impl Driver for ProsodyDriver {
             )));
         }
         let dominio = inst.dominio.clone();
-        ctl(&inst.config, &["register", usuario, &dominio, senha]).map_err(ErroDriver::Conta)?;
+        registrar(&inst.dir, &inst.config, usuario, &dominio, senha).map_err(ErroDriver::Conta)?;
         inst.contas.insert(usuario.to_string());
         Ok(())
     }
@@ -502,23 +384,11 @@ impl Driver for ProsodyDriver {
             }
         };
         self.logs_guardados = ler_logs_do_arquivo(&inst.log);
-        let pid = fs::read_to_string(&inst.pidfile)
-            .ok()
-            .and_then(|t| t.trim().parse::<i32>().ok());
-        let _ = ctl(&inst.config, &["stop"]);
-        if let Some(pid) = pid {
-            let limite = Instant::now() + Duration::from_secs(5);
-            while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < limite {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            if Path::new(&format!("/proc/{pid}")).exists() {
-                let _ = Command::new("kill").arg(pid.to_string()).output();
-                std::thread::sleep(Duration::from_millis(200));
-            }
-        }
-        let processo_ausente = pid
-            .map(|p| !Path::new(&format!("/proc/{p}")).exists())
-            .unwrap_or(true);
+        crate::conteiner::parar_remover(&inst.container);
+        // O fato cobrado é o contêiner ausente, conferido
+        // pelo runtime: se a própria conferência falhar,
+        // a ausência não está provada e o fato é falso.
+        let processo_ausente = matches!(crate::conteiner::existe(&inst.container), Ok(false));
         let portas = [
             inst.enderecos.c2s_starttls,
             inst.enderecos.c2s_direct_tls,
@@ -716,10 +586,90 @@ impl ProsodyDriver {
         );
         fs::write(&config, texto)
             .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;
-        liberar_permissoes(dir)?;
-        liberar_travessia(dir)?;
 
-        ctl(&config, &["start"]).map_err(ErroDriver::Provisionamento)?;
+        // A instância sobe como contêiner: o diretório
+        // montado no mesmo caminho que tem no host (a
+        // config acima vale byte a byte dentro dele) e o
+        // Prosody em primeiro plano como processo
+        // principal (`-F`). Daqui em diante, qualquer
+        // erro derruba o contêiner antes de voltar.
+        let nome = format!(
+            "e2e-prosody-{}-{}",
+            std::process::id(),
+            CONTADOR.load(Ordering::SeqCst)
+        );
+        let resultado = self.rodar_instancia(dir, &config, &nome, (p_c2s, p_direta, p_s2s, p_ws));
+        if let Err(e) = resultado {
+            crate::conteiner::parar_remover(&nome);
+            return Err(e);
+        }
+
+        let senha_servico = format!(
+            "bancada-{}-{}",
+            std::process::id(),
+            CONTADOR.load(Ordering::SeqCst)
+        );
+        if let Err(e) = registrar(
+            dir,
+            &config,
+            USUARIO_SERVICO,
+            &pedido.dominio,
+            &senha_servico,
+        ) {
+            crate::conteiner::parar_remover(&nome);
+            return Err(ErroDriver::Provisionamento(e));
+        }
+
+        let mut contas = HashSet::new();
+        contas.insert(USUARIO_SERVICO.to_string());
+        self.caps = pedido.capacidades.clone();
+        self.estado = Estado::Provisionada(Box::new(Instancia {
+            dir: dir.to_path_buf(),
+            config,
+            log: dir.join("prosody.log"),
+            container: nome,
+            dominio: pedido.dominio.clone(),
+            enderecos: Enderecos {
+                host: "127.0.0.1".to_string(),
+                c2s_starttls: Some(p_c2s),
+                c2s_direct_tls: Some(p_direta),
+                s2s_starttls: Some(p_s2s),
+                s2s_direct_tls: None,
+                c2s_websocket: p_ws,
+            },
+            senha_servico,
+            contas,
+        }));
+        Ok(())
+    }
+
+    /// Sobe o contêiner da instância e cobra as portas
+    /// dele: são elas que provam a subida.
+    fn rodar_instancia(
+        &self,
+        dir: &Path,
+        config: &Path,
+        nome: &str,
+        portas: (u16, u16, u16, Option<u16>),
+    ) -> Result<(), ErroDriver> {
+        let (p_c2s, p_direta, p_s2s, p_ws) = portas;
+        crate::conteiner::subir_destacado(
+            nome,
+            &imagem_prosody(),
+            &[crate::conteiner::Montagem {
+                origem: dir.to_path_buf(),
+                destino: dir.to_path_buf(),
+                somente_leitura: false,
+            }],
+            &[],
+            &[
+                "prosody".to_string(),
+                "--config".to_string(),
+                config.display().to_string(),
+                "-F".to_string(),
+            ],
+        )
+        .map_err(ErroDriver::Provisionamento)?;
 
         // As portas provam a subida; o s2s em TLS direto não
         // existe no 0.12, então só três são cobradas aqui —
@@ -744,38 +694,6 @@ impl ProsodyDriver {
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
-
-        let senha_servico = format!(
-            "bancada-{}-{}",
-            std::process::id(),
-            CONTADOR.load(Ordering::SeqCst)
-        );
-        ctl(
-            &config,
-            &["register", USUARIO_SERVICO, &pedido.dominio, &senha_servico],
-        )
-        .map_err(ErroDriver::Provisionamento)?;
-
-        let mut contas = HashSet::new();
-        contas.insert(USUARIO_SERVICO.to_string());
-        self.caps = pedido.capacidades.clone();
-        self.estado = Estado::Provisionada(Box::new(Instancia {
-            dir: dir.to_path_buf(),
-            config,
-            log: dir.join("prosody.log"),
-            pidfile: dir.join("prosody.pid"),
-            dominio: pedido.dominio.clone(),
-            enderecos: Enderecos {
-                host: "127.0.0.1".to_string(),
-                c2s_starttls: Some(p_c2s),
-                c2s_direct_tls: Some(p_direta),
-                s2s_starttls: Some(p_s2s),
-                s2s_direct_tls: None,
-                c2s_websocket: p_ws,
-            },
-            senha_servico,
-            contas,
-        }));
         Ok(())
     }
 }
@@ -930,122 +848,76 @@ fn texto_do_elemento(el: &str) -> String {
 }
 
 #[cfg(test)]
-mod testes_instalacao {
+mod testes_imagem {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
-    /// As funções da instalação persistente leem o
-    /// ambiente (`E2E_PROSODY_HOME`, `HOME`): os testes
-    /// apontam os dois pra árvores temporárias próprias
-    /// e restauram no fim. Um cadeado serializa os casos,
-    /// porque o ambiente é global ao processo.
-    static CADEADO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// A conferência da imagem fala com o runtime pela
+    /// variável `E2E_PODMAN_BIN`: os testes apontam pra um
+    /// runtime falso e restauram no fim. Um cadeado
+    /// serializa os casos, porque o ambiente é global ao
+    /// processo.
+    use crate::conteiner::CADEADO_TESTES as CADEADO;
 
     // SAFETY: os testes deste módulo são serializados
     // pelo CADEADO e nenhum outro teste do binário lê
-    // estas variáveis; cada caso restaura o ambiente.
-    unsafe fn definir(chave: &str, valor: &Path) {
-        unsafe { std::env::set_var(chave, valor) }
+    // esta variável; cada caso restaura o ambiente.
+    unsafe fn definir_podman(caminho: &Path) {
+        unsafe { std::env::set_var("E2E_PODMAN_BIN", caminho) }
     }
 
-    // SAFETY: idem `definir`.
-    unsafe fn remover(chave: &str) {
-        unsafe { std::env::remove_var(chave) }
+    // SAFETY: idem `definir_podman`.
+    unsafe fn limpar_podman() {
+        unsafe { std::env::remove_var("E2E_PODMAN_BIN") }
     }
 
-    fn arvore_temporaria(rotulo: &str) -> PathBuf {
-        let d =
-            std::env::temp_dir().join(format!("e2e-prosody-inst-{rotulo}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).expect("cria árvore");
-        d
+    fn podman_falso(corpo: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "e2e-prosody-img-{}-{}",
+            std::process::id(),
+            corpo.len()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("dir do falso");
+        let bin = dir.join("podman-falso");
+        fs::write(&bin, format!("#!/bin/sh\n{corpo}\n")).expect("falso");
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).expect("permissão");
+        bin
     }
 
     #[test]
-    fn base_respeita_o_desvio_e_o_padrao_da_home() {
-        let _g = CADEADO.lock().expect("cadeado");
-        let desvio = arvore_temporaria("desvio");
-        unsafe { definir("E2E_PROSODY_HOME", &desvio) };
-        assert_eq!(base_prosody(), desvio);
-        unsafe { remover("E2E_PROSODY_HOME") };
-
-        let home = arvore_temporaria("home");
-        unsafe { definir("HOME", &home) };
+    fn imagem_carrega_o_pino_no_nome() {
         assert_eq!(
-            base_prosody(),
-            home.join(".local")
-                .join(format!("prosody-{VERSAO_PROSODY}"))
-        );
-        assert_eq!(
-            ctl_bin(),
-            home.join(".local").join("bin").join("prosodyctl")
+            imagem_prosody(),
+            format!("localhost/e2e-prosody:{VERSAO_PROSODY}")
         );
     }
 
     #[test]
-    fn versao_vem_do_marcador_da_arvore() {
+    fn conferencia_aceita_o_rotulo_do_pino_e_recusa_o_resto() {
         let _g = CADEADO.lock().expect("cadeado");
-        let base = arvore_temporaria("marcador");
-        unsafe { definir("E2E_PROSODY_HOME", &base) };
 
-        // Sem marcador: erro nomeando a instalação.
-        let erro = versao_instalada().expect_err("sem marcador é erro");
+        // Rótulo igual ao pino: confere.
+        let bin = podman_falso(&format!("echo {VERSAO_PROSODY}"));
+        unsafe { definir_podman(&bin) };
+        conferir_imagem().expect("imagem do pino confere");
+
+        // Rótulo diferente: erro nomeando as duas versões.
+        let bin = podman_falso("echo 9.9.9-outra");
+        unsafe { definir_podman(&bin) };
+        let erro = conferir_imagem().expect_err("versão diferente é erro");
+        assert!(format!("{erro:?}").contains("9.9.9-outra"), "{erro:?}");
+        assert!(format!("{erro:?}").contains(VERSAO_PROSODY), "{erro:?}");
+
+        // Sem imagem: o `image exists` sai 1 e o erro
+        // nomeia a receita.
+        let bin = podman_falso("if [ \"$1 $2\" = \"image exists\" ]; then exit 1; fi\nexit 125");
+        unsafe { definir_podman(&bin) };
+        let erro = conferir_imagem().expect_err("sem imagem é erro");
         assert!(
-            format!("{erro:?}").contains("instalar-prosody-persistente"),
+            format!("{erro:?}").contains("construir-imagens-bancada"),
             "{erro:?}"
         );
-
-        // Com marcador: a versão volta limpa, sem o
-        // fim de linha do arquivo.
-        fs::write(base.join("VERSAO-PACOTE"), "0.12.4-1build3\n").expect("marcador");
-        assert_eq!(versao_instalada().expect("versão"), VERSAO_PROSODY);
-        unsafe { remover("E2E_PROSODY_HOME") };
-    }
-
-    /// Planta um `prosodyctl` falso na home dada: um
-    /// script com o corpo pedido, executável.
-    fn ctl_falso(home: &Path, corpo: &str) {
-        let bin = home.join(".local").join("bin");
-        fs::create_dir_all(&bin).expect("bin da home falsa");
-        let ctl = bin.join("prosodyctl");
-        fs::write(&ctl, format!("#!/bin/sh\n{corpo}\n")).expect("ctl falso");
-        fs::set_permissions(&ctl, fs::Permissions::from_mode(0o755)).expect("permissão do ctl");
-    }
-
-    #[test]
-    fn ctl_devolve_saida_e_erro_da_ferramenta() {
-        let _g = CADEADO.lock().expect("cadeado");
-        let home = arvore_temporaria("ctl-ok");
-        ctl_falso(&home, "echo saida-da-ferramenta\nexit 0");
-        unsafe { definir("HOME", &home) };
-        let ok = ctl(Path::new("cfg.lua"), &["start"]).expect("ctl ok");
-        assert!(ok.contains("saida-da-ferramenta"), "{ok}");
-        ctl_falso(&home, "echo motivo\nexit 3");
-        let erro = ctl(Path::new("cfg.lua"), &["start"]).expect_err("ctl com erro");
-        assert!(erro.contains("saiu"), "{erro}");
-        assert!(erro.contains("motivo"), "{erro}");
-        unsafe { remover("HOME") };
-    }
-
-    #[test]
-    fn ctl_respeita_o_prazo_da_bancada() {
-        // O mutante que troca a guarda do prazo por
-        // `true` só morre aqui: sem o prazo, esta
-        // chamada nunca volta (foi o travamento do
-        // ticket #21). O ctl falso dorme muito além do
-        // prazo; quem tem que encerrar a espera é a
-        // bancada, no PRAZO_CTL dela.
-        let _g = CADEADO.lock().expect("cadeado");
-        let home = arvore_temporaria("ctl-prazo");
-        ctl_falso(&home, "sleep 300");
-        unsafe { definir("HOME", &home) };
-        let t0 = Instant::now();
-        let erro = ctl(Path::new("cfg.lua"), &["start"]).expect_err("ctl estourado");
-        let decorrido = t0.elapsed();
-        assert!(erro.contains("excedeu o prazo"), "{erro}");
-        assert!(
-            decorrido < Duration::from_secs(120),
-            "a bancada esperou {decorrido:?} por uma ferramenta travada"
-        );
-        unsafe { remover("HOME") };
+        unsafe { limpar_podman() };
     }
 }

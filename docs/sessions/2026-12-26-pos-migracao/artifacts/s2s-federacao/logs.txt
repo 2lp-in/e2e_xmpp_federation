@@ -1,0 +1,27 @@
+1 Dec 26 15:46:41 startup	info	Hello and welcome to Prosody version 0.12.4
+2 Dec 26 15:46:41 startup	info	Prosody is using the epoll backend for connection handling
+3 Dec 26 15:46:41 portmanager	info	Activated service 's2s' on [::]:44763, [*]:44763
+4 Dec 26 15:46:41 portmanager	info	Activated service 's2s_direct_tls' on no ports
+5 Dec 26 15:46:41 portmanager	info	Activated service 'c2s' on [::]:40347, [*]:40347
+6 Dec 26 15:46:41 portmanager	info	Activated service 'c2s_direct_tls' on no ports
+7 Dec 26 15:46:41 portmanager	info	Activated service 'legacy_ssl' on [::]:45603, [*]:45603
+8 Dec 26 15:46:41 alfa.test:tls	info	Certificates loaded
+9 Dec 26 15:46:41 c2s55b1f673b3a0	info	Client connected
+10 Dec 26 15:46:41 c2s55b1f673b3a0	info	Client disconnected: connection closed
+11 Dec 26 15:46:42 mod_cron	info	Running periodic tasks
+12 Dec 26 15:47:45 c2s55b1f6718b50	info	Client connected
+13 Dec 26 15:47:45 c2s55b1f6718b50	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+14 Dec 26 15:47:46 c2s55b1f6718b50	info	Authenticated as alice@alfa.test
+15 Dec 26 15:47:47 s2sout55b1f67235f0	info	Stream encrypted (TLSv1.3 with TLS_AES_128_GCM_SHA256)
+16 Dec 26 15:47:47 s2sout55b1f67235f0	info	Outgoing s2s connection alfa.test->beta.test complete
+17 Dec 26 15:47:47 s2sin55b1f6727620	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+18 Dec 26 15:47:47 alfa.test:saslauth	info	Accepting SASL EXTERNAL identity from beta.test
+19 Dec 26 15:47:47 s2sin55b1f6727620	info	Incoming s2s connection beta.test->alfa.test complete
+1 conexão s2s encerrada: ERR_TLS: handshake: unexpected end of file
+2 conexão encerrada: ERR_TLS: handshake: unexpected end of file
+3 sessão s2s - → -: Dropped conexão fechada no meio da negociação
+4 sessão -: Dropped conexão fechada no meio da negociação
+5 sessão carol@beta.test/sonda: ClientClosed 
+6 s2s: presença de alice@alfa.test pra carol@beta.test descartada: sem assinatura aprovada
+7 sessão carol@beta.test/celular: ClientClosed 
+8 burburinho ouvindo: 0.0.0.0:45443 (STARTTLS) e 0.0.0.0:35359 (Direct TLS); s2s em 0.0.0.0:42255 (STARTTLS) e 0.0.0.0:46203 (Direct TLS)

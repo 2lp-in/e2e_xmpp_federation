@@ -1,0 +1,1 @@
+prosody: ProvaDesmontagem { processo_ausente: true, portas_livres: true, diretorio_removido: true }; pontas ausentes: true

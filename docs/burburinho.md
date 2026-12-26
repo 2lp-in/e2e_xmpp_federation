@@ -44,20 +44,26 @@ identificado**:
 
 ## A instância
 
-Um processo `burburinho serve` por provisionamento, com
-diretório próprio sob o temporário do sistema:
+Um contêiner `burburinho serve` por provisionamento
+(ticket #39), da imagem que a bancada constrói do
+binário do commit (`docs/conteineres.md`), com
+diretório próprio sob o temporário do sistema, montado
+no contêiner no mesmo caminho:
 
 - config TOML gerada pela bancada: `data_dir` da
   instância, as quatro portas sorteadas (c2s STARTTLS e
   Direct TLS, s2s STARTTLS e Direct TLS) e um `[[vhost]]`
   com o domínio do pedido, certificado e chave da CA da
   bancada e `federation = true`;
-- contas pela via nativa dele: `burburinho --config
-  <cfg> user add <jid>`, senha pela primeira linha do
-  stdin, como a CLI dele manda;
-- logs são o stdout/stderr do processo, capturados pra
-  um arquivo da instância (o `coletar_logs` numera as
-  linhas como instante, o mesmo contrato do Prosody);
+- contas pela via nativa dele: um contêiner descartável
+  da mesma imagem roda `burburinho --config <cfg> user
+  add <jid>`, senha pela primeira linha do stdin, como
+  a CLI dele manda;
+- logs são o stdout/stderr do servidor, guardados pelo
+  runtime (`podman logs`) e sincronizados pro arquivo
+  da instância na coleta e na desmontagem (o
+  `coletar_logs` numera as linhas como instante, o
+  mesmo contrato do Prosody);
 - disco lido pela conta de serviço com o maquinário do
   agente (SCRAM-SHA-256 + `disco#info`/`disco#items`),
   pela porta de **Direct TLS** — a consulta pós-TLS é a
@@ -103,17 +109,16 @@ dele — SUT não se adapta à bancada, a bancada é que
 encena o mundo — o harness responde nas bordas do
 sistema operacional:
 
-1. **Confiança:** o processo sobe com
+1. **Confiança:** o contêiner sobe com
    `SSL_CERT_FILE=<ca-da-bancada.pem>` no ambiente. É a
    variável que o carregador de raízes do sistema
    (`openssl-probe`, sob o `rustls-native-certs`) honra
    pra localizar a loja. Se um dia ele não honrar, a
    rodada EXTERNAL reprova e o fato vira ticket no repo
    dele — a bancada não finge que injetou âncora.
-2. **Resolução:** o processo sobe num **namespace de
-   montagem privado** (`unshare -m`), com o
-   `/etc/resolv.conf` de bancada bind-montado sobre o do
-   sistema, só pra ele: nameserver `127.0.0.1`, um
+2. **Resolução:** o contêiner sobe com o
+   `/etc/resolv.conf` de bancada montado sobre o dele,
+   só pra ele: nameserver `127.0.0.1`, um
    respondedor DNS mínimo do próprio driver (UDP :53,
    thread da instância) que responde SRV dos domínios
    da coreografia a partir de uma tabela que a rodada
@@ -122,7 +127,7 @@ sistema operacional:
    bancada" que a SPEC-001 pede, e é por ele que
    tanto o SRV dele quanto o `getaddrinfo` (que
    consulta o mesmo resolv.conf) resolvem.
-   O namespace morre com o processo; nenhum arquivo do
+   O contêiner morre com a instância; nenhum arquivo do
    sistema é alterado, nenhuma outra frente da máquina
    enxerga a bancada. A rede continua selada: o SUT só
    alcança o loopback e as pontas da bancada.
