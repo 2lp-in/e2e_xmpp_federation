@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Régua de repetição registrada (ticket #35): a
+  SPEC-001 ganha a regra permanente de contenção
+  (teto de 5 tentativas, repetição só da falha de
+  prazo nomeada, asserção intacta, tentativas na
+  evidência, esgotamento como falha visível), e ela
+  passa a valer pros dois membros medidos da
+  família de prazos fixos: o passo C5 das trilhas
+  c2s do Prosody e do Burburinho (cada tentativa
+  refaz o passo inteiro e cobra a entrega do corpo
+  daquela tentativa) e a consulta de disco da suíte
+  de contrato e da trilha de contrato (só o erro de
+  leitura `Timeout` repete). Rodada publicada no
+  pacote `2026-12-26-c5-regua`.
 - Remedição da célula C7 (ticket #37): a guarda do
   passo C7 passou a medir a forma da entrega
   (`esperar_entrega_bare` no agente) em vez de travar
