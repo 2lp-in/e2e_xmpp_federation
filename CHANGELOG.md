@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Matriz consolidada viva (ticket #23): o runner
+  regenera `docs/matriz-consolidada.md` a cada pacote
+  novo em `docs/sessions/`, com visão atual e histórico
+  sem reescrever placares antigos, e `Resultado` ganha
+  os estados `sem implementação`, `aguardando SUT` e
+  `não se aplica` do ADENDO-001. No mesmo ciclo, o
+  Prosody pinado virou instalação persistente na home
+  (`scripts/instalar-prosody-persistente.sh`), fora do
+  alcance da restauração de pacotes da VM.
 - Adendo de trilhas e matriz consolidada (ticket #22):
   o ADENDO-001 à SPEC-001 define a chave completa de
   uma trilha, os estados fechados de uma célula —
