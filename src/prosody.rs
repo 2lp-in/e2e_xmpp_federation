@@ -12,7 +12,7 @@ use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -245,24 +245,87 @@ fn porta_livre() -> Result<u16, ErroDriver> {
         .port())
 }
 
+/// O prazo da bancada pra qualquer chamada ao
+/// `prosodyctl`. Quem decide quanto a subida pode
+/// demorar é a bancada, não a ferramenta: no ticket #21
+/// o `prosodyctl start` ficou em espera eterna por um
+/// daemon que nunca daemonizou, e o driver, esperando o
+/// processo sem prazo, nunca voltou.
+const PRAZO_CTL: Duration = Duration::from_secs(60);
+
 fn ctl(config: &Path, args: &[&str]) -> Result<String, String> {
-    let saida = Command::new(ctl_bin())
+    use std::io::Read;
+
+    let mut filho = Command::new(ctl_bin())
         .arg("--config")
         .arg(config)
         .args(args)
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| format!("prosodyctl {args:?}: {e}"))?;
-    let texto = format!(
-        "{}{}",
-        String::from_utf8_lossy(&saida.stdout),
-        String::from_utf8_lossy(&saida.stderr)
-    );
-    if saida.status.success() {
+
+    // Leitores dedicados drenam os dois pipes desde o
+    // nascimento do processo: a espera é pelo processo
+    // do `prosodyctl`, nunca pelo EOF dos pipes — um
+    // daemon que não daemoniza os segura abertos, e foi
+    // assim que a subida travou (ticket #21).
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let canos: [Option<Box<dyn Read + Send>>; 2] = [
+        filho
+            .stdout
+            .take()
+            .map(|c| Box::new(c) as Box<dyn Read + Send>),
+        filho
+            .stderr
+            .take()
+            .map(|c| Box::new(c) as Box<dyn Read + Send>),
+    ];
+    for cano in canos.into_iter().flatten() {
+        let tx = tx.clone();
+        let mut cano = cano;
+        std::thread::spawn(move || {
+            let mut v = Vec::new();
+            let _ = cano.read_to_end(&mut v);
+            let _ = tx.send(v);
+        });
+    }
+    drop(tx);
+
+    let limite = Instant::now() + PRAZO_CTL;
+    let status = loop {
+        match filho.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < limite => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(None) => {
+                let _ = filho.kill();
+                let _ = filho.wait();
+                return Err(format!(
+                    "prosodyctl {args:?} excedeu o prazo de {}s da bancada e foi encerrado",
+                    PRAZO_CTL.as_secs()
+                ));
+            }
+            Err(e) => return Err(format!("prosodyctl {args:?}: {e}")),
+        }
+    };
+
+    // O processo encerrou e os pipes fecham com ele; a
+    // coleta tem uma graça curta pra um neto
+    // retardatário não segurar a bancada.
+    let mut texto = String::new();
+    for _ in 0..2 {
+        match rx.recv_timeout(Duration::from_secs(2)) {
+            Ok(v) => texto.push_str(&String::from_utf8_lossy(&v)),
+            Err(_) => break,
+        }
+    }
+    if status.success() {
         Ok(texto)
     } else {
         Err(format!(
-            "prosodyctl {args:?} saiu {}: {}",
-            saida.status,
+            "prosodyctl {args:?} saiu {status}: {}",
             texto.trim()
         ))
     }
@@ -585,9 +648,18 @@ impl ProsodyDriver {
 
         let dir_s = dir.display();
         let config = dir.join("prosody.cfg.lua");
+        // `run_as_root = true`: a bancada roda como root
+        // nesta VM e as instâncias são descartáveis, em
+        // loopback, numa máquina selada. Sem a opção, o
+        // `mod_posix` do Prosody pinado recusa root no
+        // meio da carga e a recusa quebra no shutdown —
+        // a subida fica pela metade, sem daemonizar e
+        // sem pidfile (ticket #21). A trava é de
+        // produção; aqui ela não é propriedade sob teste.
         let texto = format!(
             "data_path = \"{dir_s}/data\"\n\
              pidfile = \"{dir_s}/prosody.pid\"\n\
+             run_as_root = true\n\
              log = {{ {{ levels = {{ min = \"info\" }}, to = \"file\", filename = \"{dir_s}/prosody.log\" }} }}\n\
              c2s_ports = {{ {p_c2s} }}\n\
              legacy_ssl_ports = {{ {p_direta} }}\n\
