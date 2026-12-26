@@ -285,3 +285,27 @@ fn rodada_real_com_as_duas_trilhas_c2s() {
         "{matriz}"
     );
 }
+
+#[test]
+fn binario_com_trilha_desconhecida_sai_com_erro_e_uso() {
+    // O binário é a porta da rodada: argumento ruim não
+    // pode sair com sucesso disfarçado — a mutação do
+    // diff do #7 mostrou `uso()` trocável por
+    // `Default::default()` (ExitCode de sucesso) sem
+    // nenhum teste notar. Quem cobra é o processo
+    // de verdade, pelo executável que o cargo compila.
+    let saida = std::process::Command::new(env!("CARGO_BIN_EXE_runner"))
+        .args(["--trilha", "c2s:inexistente"])
+        .output()
+        .expect("roda o binário");
+    assert!(
+        !saida.status.success(),
+        "trilha desconhecida devia sair com erro: {saida:?}"
+    );
+    let texto = String::from_utf8_lossy(&saida.stderr).into_owned()
+        + &String::from_utf8_lossy(&saida.stdout);
+    assert!(
+        texto.contains("uso: runner"),
+        "a saída devia trazer o uso: {texto}"
+    );
+}

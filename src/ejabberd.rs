@@ -469,54 +469,8 @@ impl EjabberdDriver {
             it.next().unwrap(),
         );
 
-        let dir_s = dir.display();
         let config = dir.join("ejabberd.yml");
-        // O ejabberd não tem opção de log em arquivo na
-        // configuração: o caminho do log é o `LOGS_DIR`
-        // do ambiente (o `ejabberdctl` o repassa ao
-        // lager) — o arquivo é `{dir}/ejabberd.log`,
-        // gravado pela subida. Medido no spike do
-        // ticket: a opção `logfile:` no YAML é recusada
-        // com "Unknown option" e a subida morre nela.
-        // Os carbons moram no `mod_carboncopy` — o
-        // nome histórico do módulo no ejabberd. Sem
-        // ele, o iq de ligar carbons volta
-        // service-unavailable ("No module is handling
-        // this query"); com o nome errado
-        // (`mod_carbons`), a subida morre com
-        // "unknown ejabberd module". E o stream
-        // management mora no `mod_stream_mgmt`: sem
-        // ele, a feature nem é anunciada depois do
-        // bind e o `<enable>` fica sem resposta. Os
-        // três fatos medidos na implementação do
-        // ticket, no fio e no feixe de beams do pacote.
-        // O `mod_mam` entra com `default: always`
-        // explícito: sem ele, o 23.10 não arquiva a
-        // conversa de quem não ligou a preferência — e
-        // a coreografia C6 mede o arquivo do servidor,
-        // não a preferência do cliente (medido: a
-        // consulta MAM voltava com 0 resultados).
-        let texto = format!(
-            "hosts:\n  - {dom}\n\
-             loglevel: info\n\
-             ca_file: {dir_s}/certs/ca.pem\n\
-             certfiles:\n  - {dir_s}/certs/{dom}.pem\n\
-             listen:\n\
-             \x20 - port: {p_c2s}\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    starttls: true\n\
-             \x20 - port: {p_direta}\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    tls: true\n\
-             \x20 - port: {p_s2s}\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n\
-             \x20 - port: {p_s2s_direta}\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n    tls: true\n\
-             s2s_use_starttls: required\n\
-             modules:\n\
-             \x20 mod_carboncopy: {{}}\n\
-             \x20 mod_disco: {{}}\n\
-             \x20 mod_mam:\n    default: always\n\
-             \x20 mod_offline: {{}}\n\
-             \x20 mod_ping: {{}}\n\
-             \x20 mod_roster: {{}}\n\
-             \x20 mod_stream_mgmt: {{}}\n",
-            dom = pedido.dominio,
-        );
+        let texto = texto_config(dir, &pedido.dominio, (p_c2s, p_direta, p_s2s, p_s2s_direta));
         fs::write(&config, texto)
             .and_then(|_| fs::write(dir.join("inetrc"), INETRC))
             .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;
@@ -598,5 +552,133 @@ impl EjabberdDriver {
             contas,
         }));
         Ok(())
+    }
+}
+
+/// O texto da configuração da instância, puro: é ele
+/// que a subida escreve em `ejabberd.yml`, e os testes
+/// daqui o cobram linha a linha — cada listener, cada
+/// módulo e cada caminho são fatos medidos contra o
+/// 23.10 pinado, não convenção.
+///
+/// Os fatos que o texto carrega:
+/// - o ejabberd não tem opção de log em arquivo na
+///   configuração: o caminho do log é o `LOGS_DIR` do
+///   ambiente (o `ejabberdctl` o repassa ao lager) —
+///   a opção `logfile:` no YAML é recusada com
+///   "Unknown option" e a subida morre nela;
+/// - os carbons moram no `mod_carboncopy` (o nome
+///   histórico): sem ele, o iq de ligar carbons volta
+///   service-unavailable; com o nome errado
+///   (`mod_carbons`), a subida morre com "unknown
+///   ejabberd module";
+/// - o stream management mora no `mod_stream_mgmt`:
+///   sem ele, a feature nem é anunciada depois do
+///   bind e o `<enable>` fica sem resposta;
+/// - o `mod_mam` entra com `default: always`: sem
+///   ele, o 23.10 não arquiva a conversa de quem não
+///   ligou a preferência — e a coreografia C6 mede o
+///   arquivo do servidor, não a preferência do
+///   cliente (a consulta MAM voltava com 0 resultados).
+fn texto_config(dir: &Path, dom: &str, portas: (u16, u16, u16, u16)) -> String {
+    let (p_c2s, p_direta, p_s2s, p_s2s_direta) = portas;
+    let dir_s = dir.display();
+    format!(
+        "hosts:\n  - {dom}\n\
+         loglevel: info\n\
+         ca_file: {dir_s}/certs/ca.pem\n\
+         certfiles:\n  - {dir_s}/certs/{dom}.pem\n\
+         listen:\n\
+         \x20 - port: {p_c2s}\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    starttls: true\n\
+         \x20 - port: {p_direta}\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    tls: true\n\
+         \x20 - port: {p_s2s}\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n\
+         \x20 - port: {p_s2s_direta}\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n    tls: true\n\
+         s2s_use_starttls: required\n\
+         modules:\n\
+         \x20 mod_carboncopy: {{}}\n\
+         \x20 mod_disco: {{}}\n\
+         \x20 mod_mam:\n    default: always\n\
+         \x20 mod_offline: {{}}\n\
+         \x20 mod_ping: {{}}\n\
+         \x20 mod_roster: {{}}\n\
+         \x20 mod_stream_mgmt: {{}}\n",
+    )
+}
+
+#[cfg(test)]
+mod testes {
+    use super::{ambiente, montagens, texto_config};
+    use std::path::{Path, PathBuf};
+
+    fn cfg() -> String {
+        texto_config(
+            Path::new("/tmp/inst"),
+            "alfa.test",
+            (15222, 15223, 15269, 15270),
+        )
+    }
+
+    #[test]
+    fn config_tem_os_quatro_listeners_nas_portas_sorteadas() {
+        let t = cfg();
+        assert!(t.contains("- port: 15222\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    starttls: true"), "{t}");
+        assert!(t.contains("- port: 15223\n    ip: 127.0.0.1\n    module: ejabberd_c2s\n    tls: true"), "{t}");
+        assert!(t.contains("- port: 15269\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n"), "{t}");
+        assert!(t.contains("- port: 15270\n    ip: 127.0.0.1\n    module: ejabberd_s2s_in\n    tls: true"), "{t}");
+    }
+
+    #[test]
+    fn config_amarra_dominio_certificado_e_ca() {
+        let t = cfg();
+        assert!(t.contains("hosts:\n  - alfa.test\n"), "{t}");
+        assert!(t.contains("ca_file: /tmp/inst/certs/ca.pem\n"), "{t}");
+        assert!(t.contains("certfiles:\n  - /tmp/inst/certs/alfa.test.pem\n"), "{t}");
+        assert!(t.contains("s2s_use_starttls: required\n"), "{t}");
+    }
+
+    #[test]
+    fn config_tem_os_modulos_da_coreografia() {
+        let t = cfg();
+        for m in [
+            "mod_carboncopy: {}",
+            "mod_disco: {}",
+            "mod_offline: {}",
+            "mod_ping: {}",
+            "mod_roster: {}",
+            "mod_stream_mgmt: {}",
+        ] {
+            assert!(t.contains(m), "falta {m}: {t}");
+        }
+        assert!(t.contains("mod_mam:\n    default: always\n"), "{t}");
+        assert!(!t.contains("mod_carbons"), "o nome errado não entra: {t}");
+        assert!(!t.contains("logfile:"), "log é pelo LOGS_DIR, não pelo YAML: {t}");
+    }
+
+    #[test]
+    fn ambiente_aponta_pro_diretorio_e_nomeia_o_no() {
+        let amb = ambiente(Path::new("/tmp/inst"), "e2e-ejabberd-1-0@localhost");
+        let mapa: std::collections::HashMap<_, _> =
+            amb.iter().map(|(k, v)| (*k, v.clone())).collect();
+        assert_eq!(mapa["CONFIG_DIR"], PathBuf::from("/tmp/inst"));
+        assert_eq!(mapa["SPOOL_DIR"], PathBuf::from("/tmp/inst/spool"));
+        assert_eq!(mapa["LOGS_DIR"], PathBuf::from("/tmp/inst"));
+        assert_eq!(mapa["HOME"], PathBuf::from("/var/lib/ejabberd"));
+        assert_eq!(
+            mapa["ERLANG_NODE_ARG"],
+            PathBuf::from("e2e-ejabberd-1-0@localhost")
+        );
+        assert_eq!(amb.len(), 5);
+    }
+
+    #[test]
+    fn montagens_sao_o_diretorio_e_o_home_do_cookie() {
+        let m = montagens(Path::new("/tmp/inst"));
+        assert_eq!(m.len(), 2);
+        assert_eq!(m[0].origem, PathBuf::from("/tmp/inst"));
+        assert_eq!(m[0].destino, PathBuf::from("/tmp/inst"));
+        assert!(!m[0].somente_leitura);
+        assert_eq!(m[1].origem, PathBuf::from("/tmp/inst/home"));
+        assert_eq!(m[1].destino, PathBuf::from("/var/lib/ejabberd"));
+        assert!(!m[1].somente_leitura);
     }
 }
