@@ -99,6 +99,20 @@ três de pé.
   a árvore da instância nasce com permissões abertas
   (temporário de bancada, apagado na desmontagem) e a
   subida é por `prosodyctl start`, que daemoniza direito.
+- Rodar como root exige **`run_as_root = true`** na
+  config gerada (ticket #21): sem a opção, o `mod_posix`
+  do 0.12.4 recusa root na carga do módulo e a recusa
+  pode quebrar no meio do shutdown (o `prosody.shutdown`
+  chama `prosody.main_thread` antes de ele existir) — a
+  subida fica pela metade, sem daemonizar e sem
+  pidfile, e o `prosodyctl start` não volta nunca. A
+  trava é de produção; a instância de bancada é
+  descartável, em loopback, numa VM selada, então a
+  opção é declarada na config e o motivo mora aqui.
+  Defesa complementar no driver: toda chamada ao
+  `prosodyctl` tem prazo da bancada (60 s, com leitores
+  dedicados drenando os pipes) — quem decide o prazo é
+  a bancada, não a ferramenta.
 
 ## Rodadas do aceite (tests/prosody.rs)
 
