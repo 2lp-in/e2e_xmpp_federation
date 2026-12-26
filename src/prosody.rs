@@ -1000,4 +1000,52 @@ mod testes_instalacao {
         assert_eq!(versao_instalada().expect("versão"), VERSAO_PROSODY);
         unsafe { remover("E2E_PROSODY_HOME") };
     }
+
+    /// Planta um `prosodyctl` falso na home dada: um
+    /// script com o corpo pedido, executável.
+    fn ctl_falso(home: &Path, corpo: &str) {
+        let bin = home.join(".local").join("bin");
+        fs::create_dir_all(&bin).expect("bin da home falsa");
+        let ctl = bin.join("prosodyctl");
+        fs::write(&ctl, format!("#!/bin/sh\n{corpo}\n")).expect("ctl falso");
+        fs::set_permissions(&ctl, fs::Permissions::from_mode(0o755)).expect("permissão do ctl");
+    }
+
+    #[test]
+    fn ctl_devolve_saida_e_erro_da_ferramenta() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let home = arvore_temporaria("ctl-ok");
+        ctl_falso(&home, "echo saida-da-ferramenta\nexit 0");
+        unsafe { definir("HOME", &home) };
+        let ok = ctl(Path::new("cfg.lua"), &["start"]).expect("ctl ok");
+        assert!(ok.contains("saida-da-ferramenta"), "{ok}");
+        ctl_falso(&home, "echo motivo\nexit 3");
+        let erro = ctl(Path::new("cfg.lua"), &["start"]).expect_err("ctl com erro");
+        assert!(erro.contains("saiu"), "{erro}");
+        assert!(erro.contains("motivo"), "{erro}");
+        unsafe { remover("HOME") };
+    }
+
+    #[test]
+    fn ctl_respeita_o_prazo_da_bancada() {
+        // O mutante que troca a guarda do prazo por
+        // `true` só morre aqui: sem o prazo, esta
+        // chamada nunca volta (foi o travamento do
+        // ticket #21). O ctl falso dorme muito além do
+        // prazo; quem tem que encerrar a espera é a
+        // bancada, no PRAZO_CTL dela.
+        let _g = CADEADO.lock().expect("cadeado");
+        let home = arvore_temporaria("ctl-prazo");
+        ctl_falso(&home, "sleep 300");
+        unsafe { definir("HOME", &home) };
+        let t0 = Instant::now();
+        let erro = ctl(Path::new("cfg.lua"), &["start"]).expect_err("ctl estourado");
+        let decorrido = t0.elapsed();
+        assert!(erro.contains("excedeu o prazo"), "{erro}");
+        assert!(
+            decorrido < Duration::from_secs(120),
+            "a bancada esperou {decorrido:?} por uma ferramenta travada"
+        );
+        unsafe { remover("HOME") };
+    }
 }
