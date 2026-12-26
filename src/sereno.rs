@@ -295,10 +295,8 @@ impl SondaSereno {
     /// desmontagem.
     pub fn subir(artefato: &Artefato) -> Result<SondaSereno, String> {
         let n = CONTADOR.fetch_add(1, Ordering::SeqCst);
-        let diretorio = std::env::temp_dir().join(format!(
-            "e2e-sereno-sonda-{}-{n}",
-            std::process::id()
-        ));
+        let diretorio =
+            std::env::temp_dir().join(format!("e2e-sereno-sonda-{}-{n}", std::process::id()));
         fs::create_dir_all(&diretorio).map_err(|e| format!("diretório da sonda: {e}"))?;
         let mut filho = Command::new(&artefato.binario)
             .current_dir(&diretorio)
@@ -311,7 +309,7 @@ impl SondaSereno {
         // ficando de pé; o esqueleto sai na hora.
         let janela = Duration::from_secs(5);
         let inicio = Instant::now();
-        let mut portas = Vec::new();
+        let mut portas: Vec<u16>;
         let codigo_saida;
         let ficou_de_pe;
         loop {
@@ -344,19 +342,25 @@ impl SondaSereno {
         // leitor próprio — registrado, não improvisado.
         let mut banner = String::new();
         if codigo_saida.is_some() {
+            let mut partes: Vec<String> = Vec::new();
             if let Some(mut saida) = filho.stdout.take() {
                 let _ = saida.read_to_string(&mut banner);
             }
+            let mut resto = String::new();
             if let Some(mut erros) = filho.stderr.take() {
-                let mut resto = String::new();
                 let _ = erros.read_to_string(&mut resto);
-                if !resto.is_empty() {
-                    if !banner.is_empty() {
-                        banner.push('\n');
-                    }
-                    banner.push_str(&resto);
+            }
+            // Cada saída é aparada antes da junção:
+            // sem isso, o \n final do stdout virava
+            // linha em branco no meio do banner
+            // (medido na bateria da fase 7).
+            for parte in [banner.as_str(), resto.as_str()] {
+                let aparada = parte.trim();
+                if !aparada.is_empty() {
+                    partes.push(aparada.to_string());
                 }
             }
+            banner = partes.join("\n");
         }
         Ok(SondaSereno {
             filho: Some(filho),
@@ -406,5 +410,160 @@ impl Drop for SondaSereno {
             let _ = filho.wait();
         }
         let _ = fs::remove_dir_all(&self.diretorio);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ProvaSonda, TravaPreparo, comando_texto, localizar_fonte, portas_do_processo};
+    use std::io::Write as _;
+    use std::time::Duration;
+
+    // A bateria da fase 7: os mutantes do preparo e
+    // da sonda escaparam dos testes de integração
+    // porque eles rodam com o cache do artefato
+    // quente e só dirigem o caminho feliz. Estes
+    // testes chamam as peças direto.
+
+    #[test]
+    fn comando_texto_executa_de_verdade() {
+        let saida = comando_texto("echo", &["eco-da-bancada"], None)
+            .expect("echo existe em qualquer bancada");
+        assert_eq!(saida, "eco-da-bancada");
+    }
+
+    #[test]
+    fn comando_texto_erro_nomeia_programa_e_saida() {
+        let erro = comando_texto("false", &[], None).expect_err("false sai com erro");
+        assert!(erro.contains("false"), "{erro}");
+        let erro = comando_texto("programa-que-nao-existe-na-bancada", &[], None)
+            .expect_err("programa ausente é erro, não silêncio");
+        assert!(erro.contains("programa-que-nao-existe"), "{erro}");
+    }
+
+    #[test]
+    fn localizar_fonte_acha_um_clone_de_verdade() {
+        let fonte = localizar_fonte().expect("a fonte do sereno mora ao lado");
+        assert!(fonte.join(".git").exists(), "{}", fonte.display());
+        assert!(
+            fonte.ends_with("sereno"),
+            "a fonte não é o clone do sereno: {}",
+            fonte.display()
+        );
+    }
+
+    fn dir_temporaria(rotulo: &str) -> std::path::PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("e2e-sereno-testes-{}-{rotulo}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).expect("dir temporária");
+        d
+    }
+
+    #[test]
+    fn trava_segura_ate_o_drop_e_some_junto() {
+        let raiz = dir_temporaria("trava");
+        let primeira = TravaPreparo::adquirir(&raiz).expect("a primeira pega");
+        assert!(raiz.join("preparo.lock").exists());
+        // A segunda espera de verdade: com a guarda
+        // trocada ela voltava com erro na hora.
+        let raiz2 = raiz.clone();
+        let fio = std::thread::spawn(move || TravaPreparo::adquirir(&raiz2));
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(!fio.is_finished(), "a segunda trava não esperou");
+        drop(primeira);
+        let segunda = fio
+            .join()
+            .expect("o fio da trava")
+            .expect("a segunda pega depois da liberação");
+        drop(segunda);
+        assert!(
+            !raiz.join("preparo.lock").exists(),
+            "o Drop não removeu a trava"
+        );
+        let _ = std::fs::remove_dir_all(&raiz);
+    }
+
+    // O mutante da guarda `== AlreadyExists` virada
+    // pra `true` é equivalente neste caminho: o
+    // create_new sobre o lock só falha com EEXIST
+    // (= AlreadyExists) quando o caminho existe —
+    // arquivo ou diretório, medido — e os demais
+    // erros (disco cheio, fs somente-leitura) não são
+    // encenáveis nesta bancada. Fica nomeado, não
+    // caçado com teste falso.
+
+    #[test]
+    fn prova_completa_exige_as_duas_metades() {
+        assert!(
+            ProvaSonda {
+                processo_ausente: true,
+                diretorio_removido: true,
+            }
+            .completa()
+        );
+        assert!(
+            !ProvaSonda {
+                processo_ausente: false,
+                diretorio_removido: true,
+            }
+            .completa()
+        );
+        assert!(
+            !ProvaSonda {
+                processo_ausente: true,
+                diretorio_removido: false,
+            }
+            .completa()
+        );
+        assert!(
+            !ProvaSonda {
+                processo_ausente: false,
+                diretorio_removido: false,
+            }
+            .completa()
+        );
+    }
+
+    #[test]
+    fn portas_do_processo_ve_escuta_de_verdade() {
+        // O caso positivo que faltava: uma escuta
+        // aberta neste processo tem que aparecer na
+        // leitura — stub de vetor vazio, comparações
+        // trocadas e o estado da escuta errado morrem
+        // aqui.
+        let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let porta = ouvinte.local_addr().expect("addr").port();
+        let portas = portas_do_processo(std::process::id());
+        assert!(
+            portas.contains(&porta),
+            "a escuta {porta} não apareceu em {portas:?}"
+        );
+        drop(ouvinte);
+        let _ = std::io::stdout().flush();
+    }
+    #[test]
+    fn desmontar_com_diretorio_ja_removido_ainda_prova() {
+        // O fallback do desmontar: se o remove_dir_all
+        // falha porque o diretório já sumiu, a prova é
+        // "removido" pelo `!exists()` — o mutante sem o
+        // `!` devolve o contrário e a prova mente.
+        let filho = std::process::Command::new("true")
+            .spawn()
+            .expect("processo de mentira");
+        let sonda = super::SondaSereno {
+            filho: Some(filho),
+            diretorio: std::env::temp_dir().join(format!(
+                "e2e-sereno-testes-{}-diretorio-fantasma",
+                std::process::id()
+            )),
+            banner: String::new(),
+            codigo_saida: Some(0),
+            ficou_de_pe: false,
+            portas_escutando: Vec::new(),
+        };
+        let prova = sonda.desmontar().expect("desmontar");
+        assert!(prova.diretorio_removido, "{prova:?}");
+        assert!(prova.completa(), "{prova:?}");
     }
 }

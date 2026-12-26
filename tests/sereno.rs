@@ -64,7 +64,9 @@ fn trilha_via_sereno_executa_e_mede_o_aguardando() {
         t.desmontagem.is_some(),
         "trilha sem prova de desmontagem: {t:?}"
     );
-    for f in ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3"] {
+    for f in [
+        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3",
+    ] {
         let c = t.celula(f).unwrap_or_else(|| panic!("sem célula {f}"));
         match &c.resultado {
             Resultado::AguardandoSut(detalhe) => {
@@ -106,4 +108,173 @@ fn rodada_via_sereno_entra_na_matriz_consolidada() {
         .expect("C1 via sereno na matriz");
     assert_eq!(c1.estado, "aguardando SUT");
     let _ = std::fs::remove_dir_all(&raiz);
+}
+
+// ——— A bateria da fase 7: artefatos falsos e o
+// preparo frio. Os mutantes da sonda e do preparo
+// escaparam porque os testes de aceite só dirigem o
+// esqueleto real com o cache quente; aqui o artefato
+// é um roteiro de shell sob o nosso controle e o
+// cache nasce vazio.
+
+use e2e_xmpp_federation::sereno::Artefato;
+use std::io::Write as _;
+use std::path::PathBuf;
+
+fn dir_temporaria(rotulo: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("e2e-sereno-aceite-{}-{rotulo}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("dir temporária");
+    d
+}
+
+fn artefato_falso(rotulo: &str, roteiro: &str) -> Artefato {
+    let d = dir_temporaria(rotulo);
+    let binario = d.join("sereno-falso");
+    let mut f = std::fs::File::create(&binario).expect("roteiro");
+    f.write_all(roteiro.as_bytes()).expect("escreve o roteiro");
+    drop(f);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&binario, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod do roteiro");
+    }
+    Artefato {
+        commit: "falso".to_string(),
+        binario,
+    }
+}
+
+fn processo_vivo(pid: &str) -> bool {
+    PathBuf::from(format!("/proc/{pid}")).exists()
+}
+
+#[test]
+fn sonda_do_sereno_falso_fica_de_pe() {
+    let _trava = trava();
+    let d = dir_temporaria("pid");
+    let pid_file = d.join("pid");
+    let roteiro = format!(
+        "#!/bin/sh\necho $$ > \"{}\"\nexec sleep 60\n",
+        pid_file.display()
+    );
+    let artefato = artefato_falso("daemon", &roteiro);
+    let inicio = std::time::Instant::now();
+    let sonda = SondaSereno::subir(&artefato).expect("a sonda sobe o daemon falso");
+    let decorrido = inicio.elapsed();
+    let rel = sonda.relatorio();
+    assert!(rel.ficou_de_pe, "{rel:?}");
+    assert_eq!(rel.codigo_saida, None, "{rel:?}");
+    // A janela é de verdade: quem troca a comparação
+    // do prazo devolve "de pé" na primeira volta, sem
+    // esperar — o tempo decorrido denuncia.
+    assert!(
+        decorrido >= std::time::Duration::from_secs(4),
+        "a sonda não esperou a janela: {decorrido:?}"
+    );
+    let pid = std::fs::read_to_string(&pid_file).expect("o pid do daemon");
+    let pid = pid.trim();
+    assert!(processo_vivo(pid), "o daemon falso não está de pé");
+    let prova = sonda.desmontar().expect("desmontar");
+    assert!(prova.completa(), "{prova:?}");
+    assert!(!processo_vivo(pid), "a desmontagem não matou o daemon");
+}
+
+#[test]
+fn sonda_do_sereno_falso_morre_no_drop() {
+    let _trava = trava();
+    let d = dir_temporaria("pid-drop");
+    let pid_file = d.join("pid");
+    let roteiro = format!(
+        "#!/bin/sh\necho $$ > \"{}\"\nexec sleep 60\n",
+        pid_file.display()
+    );
+    let artefato = artefato_falso("daemon-drop", &roteiro);
+    let sonda = SondaSereno::subir(&artefato).expect("a sonda sobe");
+    let pid = std::fs::read_to_string(&pid_file).expect("o pid");
+    let pid = pid.trim().to_string();
+    assert!(processo_vivo(&pid));
+    drop(sonda);
+    assert!(
+        !processo_vivo(&pid),
+        "o Drop não matou o processo esquecido"
+    );
+}
+
+#[test]
+fn sonda_do_sereno_falso_junta_as_saidas() {
+    let _trava = trava();
+    let artefato = artefato_falso(
+        "banner",
+        "#!/bin/sh\necho saida-padrao-da-sonda\necho saida-de-erro-da-sonda >&2\n",
+    );
+    let sonda = SondaSereno::subir(&artefato).expect("a sonda sobe");
+    let rel = sonda.relatorio();
+    assert_eq!(rel.codigo_saida, Some(0), "{rel:?}");
+    assert_eq!(
+        rel.banner, "saida-padrao-da-sonda\nsaida-de-erro-da-sonda",
+        "o banner tinha que juntar as duas saídas com a quebra"
+    );
+    let prova = sonda.desmontar().expect("desmontar");
+    assert!(prova.completa(), "{prova:?}");
+}
+
+#[test]
+fn preparo_frio_do_sereno_constroi_do_zero() {
+    let _trava = trava();
+    // Cache vazio de propósito: o caminho frio
+    // (localizar, clonar, checkout, travar, compilar)
+    // é o que os outros testes nunca exercitam — os
+    // mutantes das negações do preparo moram nele.
+    // O cache frio mora no MESMO filesystem da fonte:
+    // o clone --local usa hardlink e /tmp é outro
+    // dispositivo (falha medida: cross-device link).
+    let d = PathBuf::from(std::env::var("HOME").expect("HOME")).join(format!(
+        ".cache/e2e-sereno-testes-{}-frio",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("cache frio");
+    // SAFETY: a trava desta suíte serializa os
+    // testes do binário, e a variável é restaurada
+    // logo depois da chamada — nenhum outro fio
+    // deste processo lê o ambiente no intervalo.
+    unsafe { std::env::set_var("XDG_CACHE_HOME", &d) };
+    let artefato = preparar_artefato();
+    unsafe { std::env::remove_var("XDG_CACHE_HOME") };
+    let artefato = artefato.expect("o preparo frio");
+    assert!(artefato.binario.exists(), "{}", artefato.binario.display());
+    assert!(artefato.commit.starts_with("c1eba58ce8a7"));
+    // E o segundo preparo, já quente, devolve o
+    // mesmo artefato sem reconstruir.
+    unsafe { std::env::set_var("XDG_CACHE_HOME", &d) };
+    let de_novo = preparar_artefato();
+    unsafe { std::env::remove_var("XDG_CACHE_HOME") };
+    let de_novo = de_novo.expect("o preparo quente");
+    assert_eq!(de_novo.binario, artefato.binario);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn preparo_do_sereno_respeita_a_sobreposicao_do_commit() {
+    let _trava = trava();
+    // A sobreposição E2E_SERENO_COMMIT é o caminho
+    // que nenhum outro teste anda: sem ela, a guarda
+    // do filtro (o `!` de string vazia) é invisível.
+    // O commit alvo é o pai do pino na main do
+    // Sereno — existe no clone e constrói igual.
+    // SAFETY: a trava serializa o binário e a
+    // variável é removida logo depois, como no
+    // preparo frio.
+    unsafe { std::env::set_var("E2E_SERENO_COMMIT", "7da621d") };
+    let artefato = preparar_artefato();
+    unsafe { std::env::remove_var("E2E_SERENO_COMMIT") };
+    let artefato = artefato.expect("o preparo com sobreposição");
+    assert_eq!(
+        artefato.commit, "7da621d",
+        "a sobreposição foi ignorada: {}",
+        artefato.commit
+    );
+    assert!(artefato.binario.exists());
 }

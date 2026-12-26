@@ -628,23 +628,23 @@ pub fn via_sereno() -> TrilhaResultado {
         rel.banner, rel.codigo_saida, rel.ficou_de_pe, rel.portas_escutando
     );
     let detalhe = "o harness do #13 mediu o bouncer ainda sem implementação: sem o transporte (sereno#9) não há sessão do Sereno contra o servidor, e sem o store (sereno#8) não há persistência pra medir; a rodada do par é o #14".to_string();
-    let mut celulas: Vec<Celula> = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3"]
-        .into_iter()
-        .map(|f| Celula {
-            funcao: f,
-            via: Via::C2s,
-            resultado: Resultado::AguardandoSut(detalhe.clone()),
-            evidencia: evidencia.clone(),
-        })
-        .collect();
+    let mut celulas: Vec<Celula> = [
+        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3",
+    ]
+    .into_iter()
+    .map(|f| Celula {
+        funcao: f,
+        via: Via::C2s,
+        resultado: Resultado::AguardandoSut(detalhe.clone()),
+        evidencia: evidencia.clone(),
+    })
+    .collect();
     let prova_sonda = sonda.map(|s| s.desmontar());
     let logs = d.coletar_logs().unwrap_or_default();
     let prova_prosody = d.desmontar();
     let (desmontagem, falha) = match (&prova_sonda, &prova_prosody) {
         (Some(Ok(ps)), Ok(pp)) => {
-            let texto = format!(
-                "sereno: {ps:?}; prosody: {pp:?}"
-            );
+            let texto = format!("sereno: {ps:?}; prosody: {pp:?}");
             let falha = if ps.completa() && pp.completa() {
                 None
             } else {
