@@ -1,0 +1,18 @@
+1 Dec 26 13:16:01 startup	info	Hello and welcome to Prosody version 0.12.4
+2 Dec 26 13:16:01 startup	info	Prosody is using the epoll backend for connection handling
+3 Dec 26 13:16:01 portmanager	info	Activated service 'c2s' on [*]:36575, [::]:36575
+4 Dec 26 13:16:01 portmanager	info	Activated service 'c2s_direct_tls' on no ports
+5 Dec 26 13:16:01 portmanager	info	Activated service 'legacy_ssl' on [*]:45451, [::]:45451
+6 Dec 26 13:16:01 portmanager	error	Failed to open server port 5280 on ::1, check that Prosody or a BOSH connection manager is not already running
+7 Dec 26 13:16:01 portmanager	error	Failed to open server port 5280 on 127.0.0.1, check that Prosody or a BOSH connection manager is not already running
+8 Dec 26 13:16:01 portmanager	info	Activated service 'http' on no ports
+9 Dec 26 13:16:01 portmanager	info	Activated service 'https' on [*]:38971, [::]:38971
+10 Dec 26 13:16:01 mod_http	info	Serving 'websocket' at https://*:38971/xmpp-websocket
+11 Dec 26 13:16:01 alfa.test:http	info	Serving 'websocket' at https://alfa.test:38971/xmpp-websocket
+12 Dec 26 13:16:01 portmanager	info	Activated service 's2s' on [*]:46693, [::]:46693
+13 Dec 26 13:16:01 portmanager	info	Activated service 's2s_direct_tls' on no ports
+14 Dec 26 13:16:01 alfa.test:tls	info	Certificates loaded
+15 Dec 26 13:16:01 mod_posix	info	Prosody is about to detach from the console, disabling further console output
+16 Dec 26 13:16:01 mod_posix	info	Successfully daemonized to PID 1581832
+17 Dec 26 13:16:01 c2s63adbedb8640	info	Client connected
+18 Dec 26 13:16:01 c2s63adbedb8640	info	Client disconnected: connection closed

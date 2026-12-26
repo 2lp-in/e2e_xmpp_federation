@@ -564,23 +564,114 @@ pub fn burburinho() -> TrilhaResultado {
 /// implementação. As células aguardam o SUT com o
 /// gate nomeado.
 pub fn via_sereno() -> TrilhaResultado {
-    let celulas = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"]
-        .into_iter()
-        .map(|f| Celula {
-            funcao: f,
-            via: Via::C2s,
-            resultado: Resultado::AguardandoSut(
-                "o modo via Sereno depende do harness do bouncer (#13) e da implementação dele (sereno#8 store, sereno#9 transporte); a rodada do par é o #14".to_string(),
-            ),
-            evidencia: "o Sereno é esqueleto de Dia Zero na versão medida (main.rs imprime o banner e sai)".to_string(),
-        })
-        .collect();
+    // A trilha executada do #13: o Prosody descartável
+    // sobe, a sonda do Sereno mede o artefato como
+    // processo, e as células registram o aguardando
+    // SUT com a evidência medida — não mais a
+    // declaração seca do #12.
+    let nome = "c2s:cochicho-via-sereno";
+    let artefato = match crate::sereno::preparar_artefato() {
+        Ok(a) => a,
+        Err(e) => {
+            return TrilhaResultado {
+                nome: nome.to_string(),
+                sut: "Cochicho via Sereno (artefato não preparado)".to_string(),
+                celulas: vec![Celula::falha(
+                    "C1",
+                    Via::C2s,
+                    format!("preparo do artefato do Sereno: {e}"),
+                )],
+                logs: Vec::new(),
+                disco: None,
+                desmontagem: None,
+            };
+        }
+    };
+    let commit_curto = artefato.commit[..12].to_string();
+    let mut d = ProsodyDriver::novo();
+    if let Err(e) = d.provisionar(&pedido_ws()) {
+        return TrilhaResultado {
+            nome: nome.to_string(),
+            sut: format!("Cochicho via Sereno (commit {commit_curto})"),
+            celulas: vec![Celula::falha(
+                "C1",
+                Via::C2s,
+                format!("provisionar o Prosody da trilha: {e:?}"),
+            )],
+            logs: Vec::new(),
+            disco: None,
+            desmontagem: None,
+        };
+    }
+    let sonda = crate::sereno::SondaSereno::subir(&artefato);
+    let (rel, sonda) = match sonda {
+        Ok(s) => (s.relatorio(), Some(s)),
+        Err(e) => {
+            let logs = d.coletar_logs().unwrap_or_default();
+            let _ = d.desmontar();
+            return TrilhaResultado {
+                nome: nome.to_string(),
+                sut: format!("Cochicho via Sereno (commit {commit_curto})"),
+                celulas: vec![Celula::falha(
+                    "C1",
+                    Via::C2s,
+                    format!("a sonda do Sereno não subiu: {e}"),
+                )],
+                logs,
+                disco: None,
+                desmontagem: None,
+            };
+        }
+    };
+    let evidencia = format!(
+        "sonda do Sereno no commit {commit_curto}: banner {:?}; código de saída {:?}; ficou de pé: {}; escutas: {:?}",
+        rel.banner, rel.codigo_saida, rel.ficou_de_pe, rel.portas_escutando
+    );
+    let detalhe = "o harness do #13 mediu o bouncer ainda sem implementação: sem o transporte (sereno#9) não há sessão do Sereno contra o servidor, e sem o store (sereno#8) não há persistência pra medir; a rodada do par é o #14".to_string();
+    let mut celulas: Vec<Celula> = [
+        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3",
+    ]
+    .into_iter()
+    .map(|f| Celula {
+        funcao: f,
+        via: Via::C2s,
+        resultado: Resultado::AguardandoSut(detalhe.clone()),
+        evidencia: evidencia.clone(),
+    })
+    .collect();
+    let prova_sonda = sonda.map(|s| s.desmontar());
+    let logs = d.coletar_logs().unwrap_or_default();
+    let prova_prosody = d.desmontar();
+    let (desmontagem, falha) = match (&prova_sonda, &prova_prosody) {
+        (Some(Ok(ps)), Ok(pp)) => {
+            let texto = format!("sereno: {ps:?}; prosody: {pp:?}");
+            let falha = if ps.completa() && pp.completa() {
+                None
+            } else {
+                Some(format!(
+                    "prova de desmontagem incompleta: sereno {ps:?}, prosody {pp:?}"
+                ))
+            };
+            (Some(texto), falha)
+        }
+        _ => (
+            None,
+            Some(format!(
+                "desmontagem falhou: sonda {prova_sonda:?}, prosody {prova_prosody:?}"
+            )),
+        ),
+    };
+    if let Some(f) = falha {
+        celulas.push(Celula::falha("desmontar", Via::Contrato, f));
+    }
     TrilhaResultado {
-        nome: "c2s:cochicho-via-sereno".to_string(),
-        sut: "Cochicho via Sereno (bouncer sem implementação na versão medida)".to_string(),
+        nome: nome.to_string(),
+        sut: format!(
+            "Cochicho via Sereno {commit_curto} (bouncer medido pela sonda) × Prosody 0.12.4-1build3 (pinado)"
+        ),
         celulas,
-        logs: Vec::new(),
+        logs,
         disco: None,
-        desmontagem: None,
+        desmontagem,
     }
 }
