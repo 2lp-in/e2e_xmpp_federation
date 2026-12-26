@@ -124,7 +124,7 @@ fn escapar(texto: &str) -> String {
     texto.replace('|', "\\|").replace(['\r', '\n'], " ")
 }
 
-fn ordem_funcao(funcao: &str) -> (usize, String) {
+pub(super) fn ordem_funcao(funcao: &str) -> (usize, String) {
     if let Some(pos) = ORDEM_FUNCOES.iter().position(|f| *f == funcao) {
         return (pos, String::new());
     }

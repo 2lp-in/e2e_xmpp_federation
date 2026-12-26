@@ -9,7 +9,8 @@
 //!          [--data <AAAA-MM-DD>] [--id <id>]
 //!
 //! Trilhas: contrato:falso, c2s:prosody, s2s:federacao, s2s:federacao-le,
-//! c2s:burburinho, s2s:prosody, s2s:burburinho.
+//! c2s:burburinho, s2s:prosody, s2s:burburinho,
+//! c2s:burburinho-protoxeps, c2s:cochicho-protoxeps.
 //! Sem --trilha: contrato:falso (demonstração sem
 //! servidor). Código de saída: 0 sem falha, 1 com
 //! falha (a rodada para nela), 2 erro de uso.
@@ -20,7 +21,7 @@ use std::process::ExitCode;
 
 fn uso() -> ExitCode {
     eprintln!(
-        "uso: runner [--trilha <contrato:falso|c2s:prosody|c2s:burburinho|s2s:prosody|s2s:burburinho|s2s:federacao|s2s:federacao-le>]... [--saida <dir>] [--data <AAAA-MM-DD>] [--id <id>]"
+        "uso: runner [--trilha <contrato:falso|c2s:prosody|c2s:burburinho|s2s:prosody|s2s:burburinho|s2s:federacao|s2s:federacao-le|c2s:burburinho-protoxeps|c2s:cochicho-protoxeps>]... [--saida <dir>] [--data <AAAA-MM-DD>] [--id <id>]"
     );
     ExitCode::from(2)
 }
@@ -78,6 +79,8 @@ fn main() -> ExitCode {
                     "s2s:burburinho" => Trilha::S2sBurburinho,
                     "s2s:federacao" => Trilha::Federacao,
                     "s2s:federacao-le" => Trilha::FederacaoLe,
+                    "c2s:burburinho-protoxeps" => Trilha::CensoBurburinho,
+                    "c2s:cochicho-protoxeps" => Trilha::CensoCochicho,
                     outro => {
                         eprintln!("trilha desconhecida: {outro}");
                         return uso();
