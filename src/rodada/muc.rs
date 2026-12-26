@@ -218,7 +218,9 @@ fn burburinho_muc_no_commit() -> TrilhaResultado {
         bob.entrar_sala(SALA1, "bob").map_err(erro_agente)?;
         // O conteúdo da presença recebida é conferido,
         // não só a chegada: é ele que diz de quem é.
-        let vista = bob.esperar_ocupante(SALA1, "alice", None).map_err(erro_agente)?;
+        let vista = bob
+            .esperar_ocupante(SALA1, "alice", None)
+            .map_err(erro_agente)?;
         if !vista.contains(&format!("{SALA1}/alice")) {
             return Err(format!("a presença vista pelo bob não é da alice: {vista}"));
         }
