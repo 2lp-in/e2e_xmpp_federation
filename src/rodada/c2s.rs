@@ -744,7 +744,10 @@ mod testes_regua_c5 {
             corpo_offline("guardada no burburinho", 1),
             "guardada no burburinho"
         );
-        assert_eq!(corpo_offline("guardada no prosody", 1), "guardada no prosody");
+        assert_eq!(
+            corpo_offline("guardada no prosody", 1),
+            "guardada no prosody"
+        );
     }
 
     #[test]
@@ -761,7 +764,11 @@ mod testes_regua_c5 {
 
     #[test]
     fn prazo_esgotado_registra_as_tentativas_e_a_ultima_espera() {
-        let e = ErroAgente::novo("C4", "ERR_TIMEOUT_PASSO", "nada que casasse chegou no prazo");
+        let e = ErroAgente::novo(
+            "C4",
+            "ERR_TIMEOUT_PASSO",
+            "nada que casasse chegou no prazo",
+        );
         let f = erro_esgotado(e, 5);
         assert_eq!(f.codigo(), "ERR_TIMEOUT_PASSO");
         assert!(

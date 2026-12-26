@@ -138,10 +138,7 @@ pub fn executar_suite(d: &mut dyn Driver, pedido: &Pedido) -> RelatorioSuite {
         |e: &ErroDriver| e.codigo() == "ERR_DISCO" && format!("{e}").contains("Timeout"),
         |_| d.ler_disco(),
     ) {
-        Ok((a, _)) => (
-            a.info.contains(&pedido.dominio),
-            format!("info={}", a.info),
-        ),
+        Ok((a, _)) => (a.info.contains(&pedido.dominio), format!("info={}", a.info)),
         Err((e, tentativas)) => (
             false,
             if tentativas > 1 {
