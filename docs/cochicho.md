@@ -115,6 +115,34 @@ coreografia):
   Lauda, §5; `lib.rs` do core). Login por Direct
   TLS em socket cru não é capacidade deste cliente.
 
+#### Régua medida do C3 e do C8 (diagnóstico do #12)
+
+Três fatos do fio, medidos com rodada viva e o
+WebSocket da sessão gravado, viram régua permanente
+desta trilha:
+
+- **Presença inicial da contraparte:** sem ela o
+  recurso não é disponível e o servidor não entrega
+  presença nem mensagem pro JID bare (RFC 6121). O
+  `bob` anuncia logo após conectar, como nas trilhas
+  do agente — sem isso o C3 morre no prazo com o
+  subscribe sem destino.
+- **`subscribed` não é retransmitido:** o Prosody
+  processa a aprovação como mudança de estado e o
+  efeito visível pra quem pediu é a presença do
+  contato e o `subscribe` de volta dele. Esperar o
+  stanza `subscribed` literal é régua errada; a
+  desta trilha é a das trilhas do agente.
+- **O `<r/>` depois do reenvio não é cópia:** na
+  retomada do C8, reenviada a stanza não confirmada,
+  o servidor pede um ack novo pra ressincronizar o
+  contador (XEP-0198). A janela final do cenário
+  aceita as nonzas de SM e só reprova se chegar
+  outra stanza. A prova foi uma sonda de três
+  voltas (Cochicho com queda imediata, Cochicho com
+  barreira de iq, controle com o agente validador):
+  nas três, exatamente uma reenviada.
+
 ### `c2s:cochicho×burburinho` — sem transporte comum
 
 - **C1 — `não suportado (declarado)`:** o Burburinho
