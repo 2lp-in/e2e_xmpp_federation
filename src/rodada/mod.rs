@@ -8,6 +8,7 @@
 pub mod c2s;
 pub mod contrato;
 pub mod federacao;
+pub mod matriz;
 pub mod s2s;
 
 use crate::driver::{Driver, LinhaLog, Pedido};
@@ -18,7 +19,7 @@ use std::path::{Path, PathBuf};
 /// via pra matriz consolidar c2s e s2s sem ambiguidade.
 /// A trilha de contrato roda no driver, sem fio — a via
 /// dela é o próprio contrato.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Via {
     C2s,
     S2s,
@@ -51,6 +52,18 @@ pub enum Resultado {
     /// driver: a rodada não cobra o que não foi
     /// anunciado, e registra a declaração.
     NaoSuportado(String),
+    /// A especificação existe, mas a capacidade ainda
+    /// não foi implementada no SUT. É um censo com a
+    /// fonte da ausência, não uma falha medida no fio.
+    SemImplementacao(String),
+    /// A medição depende de uma entrega externa ainda
+    /// não pousada. O ticket ou a pré-condição que falta
+    /// fica registrado no detalhe.
+    AguardandoSut(String),
+    /// A função não pertence estruturalmente a esta
+    /// trilha, por exemplo uma função s2s numa trilha
+    /// c2s. Não é ausência de suporte.
+    NaoSeAplica(String),
     /// A rodada parou antes (primeira falha) ou a
     /// função não foi alcançada.
     NaoExecutado,
@@ -65,6 +78,9 @@ impl Resultado {
                 format!("divergência nomeada ({ticket})")
             }
             Resultado::NaoSuportado(_) => "não suportado (declarado)".to_string(),
+            Resultado::SemImplementacao(_) => "sem implementação".to_string(),
+            Resultado::AguardandoSut(_) => "aguardando SUT".to_string(),
+            Resultado::NaoSeAplica(_) => "não se aplica".to_string(),
             Resultado::NaoExecutado => "não executado".to_string(),
         }
     }
@@ -74,6 +90,9 @@ impl Resultado {
             Resultado::Falha(e) => Some(e),
             Resultado::Divergencia { detalhe, .. } => Some(detalhe),
             Resultado::NaoSuportado(d) => Some(d),
+            Resultado::SemImplementacao(d) => Some(d),
+            Resultado::AguardandoSut(d) => Some(d),
+            Resultado::NaoSeAplica(d) => Some(d),
             _ => None,
         }
     }
@@ -472,6 +491,15 @@ pub fn escrever_pacote(
         if let Some(prova) = &t.desmontagem {
             std::fs::write(dir.join("desmontagem.txt"), prova)?;
         }
+    }
+
+    // A matriz consolidada é mantida no mesmo ato em
+    // que um pacote nasce: ela mora ao lado do diretório
+    // de sessões (`docs/matriz-consolidada.md` quando a
+    // base é `docs/sessions`) e é regenerada dos pacotes
+    // publicados, sem alterar nenhum deles.
+    if let Some(pai) = base.parent() {
+        matriz::consolidar_matriz(base, &pai.join("matriz-consolidada.md"))?;
     }
     Ok(pacote)
 }

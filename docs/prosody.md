@@ -7,12 +7,31 @@ nunca o ATOM de produção em papel nenhum.
 
 ## O artefato pinado
 
-- Prosody **0.12.4-1build3** (pacote Ubuntu 24.04), binário
-  `/usr/bin/prosody`, controle `/usr/bin/prosodyctl`.
-- O driver confere o pacote instalado (`dpkg-query`) no
-  provisionar e recusa versão diferente com
-  `ERR_PROVISIONAMENTO`: a bancada roda o que está
-  registrado aqui, não o que a máquina tiver um dia.
+- Prosody **0.12.4-1build3** (pacote Ubuntu 24.04),
+  instalado de forma **persistente na home**: a árvore
+  extraída do pacote mora em
+  `~/.local/prosody-0.12.4-1build3/` e o controle é o
+  wrapper `~/.local/bin/prosodyctl`, que roda o lançador
+  da árvore com o Lua e os módulos dela. Nada é instalado
+  no sistema (`dpkg` não é tocado).
+- Por quê: a restauração de pacotes desta VM removeu o
+  pacote do sistema duas vezes — parando o fechamento do
+  #6 e a fase 7 do #23. A instalação na home sobrevive a
+  reinício e à restauração; a usuária de sistema
+  `prosody` (pra qual o daemon desce ao subir como root)
+  é o único resíduo fora da home, e o instalador a recria
+  se ela faltar.
+- O procedimento reproduzível é
+  `scripts/instalar-prosody-persistente.sh`: baixa o
+  pacote pinado e as dependências sem instalar, extrai
+  pra home, aponta os lançadores pra árvore e grava o
+  marcador `VERSAO-PACOTE` dos metadados do próprio
+  `.deb`. A variável `E2E_PROSODY_HOME` troca a raiz da
+  árvore.
+- O driver confere esse marcador no provisionar e recusa
+  versão diferente com `ERR_PROVISIONAMENTO`: a bancada
+  roda o que está registrado aqui, não o que a máquina
+  tiver um dia.
 
 ## O driver
 

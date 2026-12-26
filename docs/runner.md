@@ -55,6 +55,39 @@ vermelha: o pacote sai também quando a rodada para no
 meio, marcando as funções não executadas como
 `não executado (rodada parada em <função>)`.
 
+## A matriz consolidada (ticket #23)
+
+O ADENDO-001 à SPEC-001 define a matriz consolidada; o
+runner a mantém em `docs/matriz-consolidada.md` sempre
+que escreve um pacote novo.
+
+A consolidação é uma leitura dos pacotes publicados em
+`docs/sessions/`, nunca da memória de uma execução:
+
+1. cada diretório de rodada com `placar.md` é lido na
+   ordem do nome (`<data>-<id>`);
+2. os blocos por trilha do placar viram entradas do
+   histórico — uma por função medida, com data, pacote,
+   SUT declarado, via, estado e evidência;
+3. a visão atual agrupa as entradas por função ×
+   trilha e aponta para a medição mais recente;
+4. importar o mesmo pacote de novo produz o mesmo
+   arquivo, sem duplicar o histórico;
+5. nenhum pacote em `docs/sessions/` é alterado pela
+   consolidação.
+
+Os estados novos do ADENDO-001 entram no mesmo tipo de
+resultado das trilhas: `sem implementação` e
+`aguardando SUT` são censos nomeados, não falhas; e
+`não se aplica` é uma razão estrutural, não ausência de
+suporte. Uma divergência só é consolidada com o ticket
+que já vem no rótulo da célula do placar.
+
+A rodada inaugural é a semente: quando a primeira
+consolidação rodar, o pacote
+`docs/sessions/2026-12-25-inaugural/` entra inteiro no
+histórico antes das rodadas novas, sem ser reescrito.
+
 ## O comando
 
 Binário `runner` deste repo:
