@@ -49,7 +49,12 @@ pub struct ErroAgente {
 }
 
 impl ErroAgente {
-    fn novo(passo: &str, codigo: &'static str, evidencia: impl Into<String>) -> Self {
+    /// Constrói um erro nomeado. Público porque a
+    /// coreografia também levanta erros do agente —
+    /// por exemplo, embrulhar a falha de conexão de um
+    /// passo com o código dela, em vez de estourar
+    /// pânico sobre o estado (ticket #35).
+    pub fn novo(passo: &str, codigo: &'static str, evidencia: impl Into<String>) -> Self {
         ErroAgente {
             passo: passo.to_string(),
             codigo,

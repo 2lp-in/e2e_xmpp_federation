@@ -10,7 +10,7 @@
 //! `crate::contrato` (que roda inteira e reporta tudo);
 //! esta trilha é a forma dela dentro de uma rodada.
 
-use super::{Resultado, Roteiro, TrilhaResultado, Via};
+use super::{Resultado, Roteiro, TrilhaResultado, Via, com_repeticao};
 use crate::contrato::{
     ITEM_CAPACIDADES, ITEM_CRIAR_CONTA, ITEM_DESMONTAR, ITEM_DISCO, ITEM_ENDERECOS, ITEM_LOGS,
     ITEM_POS_DESMONTAGEM, ITEM_PROVISIONAR,
@@ -124,10 +124,19 @@ pub fn executar_contrato(
 
     // O item disco, com a divergência nomeada quando a
     // trilha é de um SUT que a tem: a guarda é a mesma
-    // dos testes do driver — forma exata ou falha.
+    // dos testes do driver — forma exata ou falha. A
+    // consulta em si entra na régua de repetição
+    // registrada (SPEC-001, ticket #35), como na suíte
+    // de contrato: só o erro de leitura Timeout repete,
+    // e a classificação da divergência roda sobre a
+    // resposta que vier, de qualquer tentativa.
     r.passo_com_resultado(ITEM_DISCO, Via::Contrato, |e| {
-        match e.d.ler_disco() {
-            Ok(a) => {
+        let disco = com_repeticao(
+            |err: &ErroDriver| err.codigo() == "ERR_DISCO" && format!("{err}").contains("Timeout"),
+            |_| e.d.ler_disco(),
+        );
+        match disco {
+            Ok((a, _)) => {
                 e.disco_info = Some(a.info.clone());
                 if a.info.contains(&e.pedido.dominio) {
                     match divergencia_disco {
@@ -164,7 +173,15 @@ pub fn executar_contrato(
                     }
                 }
             }
-            Err(err) => Err(format!("disco falhou: {err:?}")),
+            Err((err, tentativas)) => {
+                if tentativas > 1 {
+                    Err(format!(
+                        "disco falhou após {tentativas} tentativas: {err:?}"
+                    ))
+                } else {
+                    Err(format!("disco falhou: {err:?}"))
+                }
+            }
         }
     });
 

@@ -6,7 +6,7 @@
 //! tentativas registradas no Burburinho), devolvendo
 //! uma célula por função em vez de pânico por asserção.
 
-use super::{Celula, Resultado, Roteiro, TrilhaResultado, Via};
+use super::{Celula, MAX_TENTATIVAS, Resultado, Roteiro, TrilhaResultado, Via, com_repeticao};
 use crate::agente::{Agente, ConfigConexao, ErroAgente};
 use crate::burburinho::BurburinhoDriver;
 use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
@@ -54,6 +54,40 @@ fn cfg(
 
 fn erro_agente(e: ErroAgente) -> String {
     format!("{e:?}")
+}
+
+/// O corpo da mensagem offline do C5 na tentativa `n`:
+/// a primeira usa o corpo canônico da trilha; as
+/// seguintes levam o sufixo da tentativa, pra entrega
+/// de uma tentativa anterior não satisfazer a espera
+/// da seguinte — a régua do #35 cobra a entrega da
+/// mensagem **desta** tentativa, mandada com o Bob
+/// fora e recebida na volta dele.
+fn corpo_offline(base: &str, tentativa: u32) -> String {
+    if tentativa == 1 {
+        base.to_string()
+    } else {
+        format!("{base} (tentativa {tentativa})")
+    }
+}
+
+/// O erro de um passo sob a régua quando as tentativas
+/// acabam: o prazo final ganha o registro das
+/// tentativas na evidência; qualquer outro erro passa
+/// como veio, com o código e o passo dele.
+fn erro_esgotado(erro: ErroAgente, tentativas: u32) -> ErroAgente {
+    if erro.codigo() == "ERR_TIMEOUT_PASSO" {
+        ErroAgente::novo(
+            erro.passo(),
+            "ERR_TIMEOUT_PASSO",
+            format!(
+                "entrega offline não aconteceu em {tentativas} tentativas; última espera: {}",
+                erro.evidencia()
+            ),
+        )
+    } else {
+        erro
+    }
 }
 
 /// O encerramento comum dos roteiros c2s: sai das
@@ -194,22 +228,48 @@ pub fn prosody() -> TrilhaResultado {
     });
 
     r.passo("C5", Via::C2s, |e| {
-        let alice = e.alice.as_mut().unwrap();
-        e.bob.take().unwrap().sair().map_err(erro_agente)?;
-        // O servidor precisa processar o logout antes da
-        // mensagem cair na fila offline (corrida real,
-        // provada em rodada).
-        std::thread::sleep(Duration::from_millis(500));
-        alice
-            .enviar_mensagem("bob@alfa.test", "guardada no prosody")
-            .map_err(erro_agente)?;
-        let mut bob =
-            Agente::conectar_starttls(&e.cfg("bob", "celular", false)).map_err(erro_agente)?;
-        bob.anunciar_presenca().map_err(erro_agente)?;
-        bob.esperar_mensagem("alice@alfa.test", "guardada no prosody")
-            .map_err(erro_agente)?;
-        e.bob = Some(bob);
-        Ok("bob saiu, recebeu da fila offline ao voltar".to_string())
+        // A régua de repetição registrada (SPEC-001,
+        // ticket #35): sob contenção, o assentamento de
+        // 500 ms não cobre o processamento do logout e a
+        // mensagem se perde pro recurso morrendo — cada
+        // tentativa refaz o passo inteiro (sair,
+        // assentar, mandar o corpo da tentativa, voltar
+        // e receber), e só o prazo da espera repete.
+        let (ev, _) = com_repeticao(
+            |erro: &ErroAgente| erro.codigo() == "ERR_TIMEOUT_PASSO",
+            |tentativa| -> Result<String, ErroAgente> {
+                let mut bob = e.bob.take().ok_or_else(|| {
+                    ErroAgente::novo("C5", "ERR_CONEXAO", "bob ausente no estado")
+                })?;
+                bob.sair()?;
+                // O servidor precisa processar o logout
+                // antes da mensagem cair na fila offline
+                // (corrida real, provada em rodada).
+                std::thread::sleep(Duration::from_millis(500));
+                let corpo = corpo_offline("guardada no prosody", tentativa);
+                e.alice
+                    .as_mut()
+                    .ok_or_else(|| {
+                        ErroAgente::novo("C5", "ERR_CONEXAO", "alice ausente no estado")
+                    })?
+                    .enviar_mensagem("bob@alfa.test", &corpo)?;
+                let mut bob = Agente::conectar_starttls(&e.cfg("bob", "celular", false))?;
+                bob.anunciar_presenca()?;
+                let espera = bob.esperar_mensagem("alice@alfa.test", &corpo);
+                // O bob reconectado volta pro estado em
+                // qualquer desfecho: é ele que a próxima
+                // tentativa faz sair, e é ele que o
+                // encerramento desliga.
+                e.bob = Some(bob);
+                espera.map(|_| {
+                    format!(
+                        "bob saiu, recebeu da fila offline ao voltar (entrega na tentativa {tentativa} de {MAX_TENTATIVAS})"
+                    )
+                })
+            },
+        )
+        .map_err(|(erro, tentativas)| erro_agente(erro_esgotado(erro, tentativas)))?;
+        Ok(ev)
     });
 
     r.passo("C6", Via::C2s, |e| {
@@ -465,25 +525,56 @@ pub fn burburinho() -> TrilhaResultado {
     });
 
     r.passo("C5", Via::C2s, |e| {
-        let alice = e.alice.as_mut().unwrap();
-        e.bob.take().unwrap().sair().map_err(erro_agente)?;
-        // O servidor precisa processar o logout antes da
-        // mensagem cair na fila offline (corrida real,
-        // provada em rodada). Nota: sincronizar pela
-        // presença unavailable do bob foi tentado e
-        // mediu PIOR neste servidor (a entrega offline
-        // passou a falhar sempre) — fica o prazo, e a
-        // tentativa registrada aqui e no laudo do #10.
-        std::thread::sleep(Duration::from_millis(500));
-        alice
-            .enviar_mensagem("bob@alfa.test", "guardada no burburinho")
-            .map_err(erro_agente)?;
-        let (mut bob, _) = e.conectar("bob", "celular", false, 10)?;
-        bob.anunciar_presenca().map_err(erro_agente)?;
-        bob.esperar_mensagem("alice@alfa.test", "guardada no burburinho")
-            .map_err(erro_agente)?;
-        e.bob = Some(bob);
-        Ok("bob saiu, recebeu da fila offline ao voltar".to_string())
+        // A régua de repetição registrada (SPEC-001,
+        // ticket #35): sob contenção, o assentamento de
+        // 500 ms não cobre o processamento do logout e a
+        // mensagem se perde pro recurso morrendo — cada
+        // tentativa refaz o passo inteiro (sair,
+        // assentar, mandar o corpo da tentativa, voltar
+        // e receber), e só o prazo da espera repete.
+        let (ev, _) = com_repeticao(
+            |erro: &ErroAgente| erro.codigo() == "ERR_TIMEOUT_PASSO",
+            |tentativa| -> Result<String, ErroAgente> {
+                let mut bob = e.bob.take().ok_or_else(|| {
+                    ErroAgente::novo("C5", "ERR_CONEXAO", "bob ausente no estado")
+                })?;
+                bob.sair()?;
+                // O servidor precisa processar o logout
+                // antes da mensagem cair na fila offline
+                // (corrida real, provada em rodada).
+                // Nota: sincronizar pela presença
+                // unavailable do bob foi tentado e mediu
+                // PIOR neste servidor (a entrega offline
+                // passou a falhar sempre) — fica o prazo
+                // dentro de cada tentativa, e as
+                // tentativas registradas aqui.
+                std::thread::sleep(Duration::from_millis(500));
+                let corpo = corpo_offline("guardada no burburinho", tentativa);
+                e.alice
+                    .as_mut()
+                    .ok_or_else(|| {
+                        ErroAgente::novo("C5", "ERR_CONEXAO", "alice ausente no estado")
+                    })?
+                    .enviar_mensagem("bob@alfa.test", &corpo)?;
+                let (mut bob, _) = e
+                    .conectar("bob", "celular", false, 10)
+                    .map_err(|s| ErroAgente::novo("C5", "ERR_CONEXAO", s))?;
+                bob.anunciar_presenca()?;
+                let espera = bob.esperar_mensagem("alice@alfa.test", &corpo);
+                // O bob reconectado volta pro estado em
+                // qualquer desfecho: é ele que a próxima
+                // tentativa faz sair, e é ele que o
+                // encerramento desliga.
+                e.bob = Some(bob);
+                espera.map(|_| {
+                    format!(
+                        "bob saiu, recebeu da fila offline ao voltar (entrega na tentativa {tentativa} de {MAX_TENTATIVAS})"
+                    )
+                })
+            },
+        )
+        .map_err(|(erro, tentativas)| erro_agente(erro_esgotado(erro, tentativas)))?;
+        Ok(ev)
     });
 
     r.passo("C6", Via::C2s, |e| {

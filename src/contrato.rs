@@ -2,7 +2,8 @@
 //! itens roda contra qualquer driver. Driver novo só entra
 //! na matriz quando a suíte passa inteira contra ele.
 
-use crate::driver::{Driver, Pedido};
+use crate::driver::{Driver, ErroDriver, Pedido};
+use crate::rodada::com_repeticao;
 
 pub const ITEM_CAPACIDADES: &str = "capacidades-declaradas";
 pub const ITEM_PROVISIONAR: &str = "provisionar";
@@ -126,9 +127,33 @@ pub fn executar_suite(d: &mut dyn Driver, pedido: &Pedido) -> RelatorioSuite {
     );
 
     // 5. disco: o anúncio cru contém o domínio provisionado.
-    let (disco_ok, disco_ev) = match d.ler_disco() {
-        Ok(a) => (a.info.contains(&pedido.dominio), format!("info={}", a.info)),
-        Err(e) => (false, format!("disco falhou: {e}")),
+    // A consulta entra na régua de repetição registrada
+    // (SPEC-001, ticket #35): é leitura idempotente, e o
+    // erro de leitura Timeout sob contenção não é o
+    // servidor devendo nada — repete a consulta inteira
+    // até o teto; erro de outra natureza reprova na
+    // hora, e o esgotamento reprova com as tentativas
+    // na evidência.
+    let (disco_ok, disco_ev) = match com_repeticao(
+        |e: &ErroDriver| e.codigo() == "ERR_DISCO" && format!("{e}").contains("Timeout"),
+        |_| d.ler_disco(),
+    ) {
+        Ok((a, tentativas)) => (
+            a.info.contains(&pedido.dominio),
+            if tentativas > 1 {
+                format!("info={} (disco na tentativa {tentativas})", a.info)
+            } else {
+                format!("info={}", a.info)
+            },
+        ),
+        Err((e, tentativas)) => (
+            false,
+            if tentativas > 1 {
+                format!("disco falhou após {tentativas} tentativas: {e}")
+            } else {
+                format!("disco falhou: {e}")
+            },
+        ),
     };
     item(&mut itens, ITEM_DISCO, disco_ok, disco_ev);
 

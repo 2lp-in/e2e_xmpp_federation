@@ -199,6 +199,36 @@ impl Rodada {
     }
 }
 
+/// O teto da régua de repetição registrada (SPEC-001,
+/// "Régua de repetição registrada (contenção)"): o
+/// mesmo teto do C1 contra a corrida do burburinho#65 e
+/// da retomada do C8.
+pub const MAX_TENTATIVAS: u32 = 5;
+
+/// Executa `tentativa` — que recebe o número da
+/// tentativa, de 1 em diante — até o primeiro sucesso,
+/// repetindo só quando `eh_prazo` reconhece no erro a
+/// falha de prazo nomeada e o teto da régua não foi
+/// atingido. Sucesso devolve o valor e o número de
+/// tentativas; falha dura ou esgotamento devolvem o
+/// último erro e o número de tentativas — quem chama
+/// registra os dois na evidência, pra tentativa ficar
+/// à mostra e a falha continuar visível (ticket #35).
+pub fn com_repeticao<T, E>(
+    eh_prazo: impl Fn(&E) -> bool,
+    mut tentativa: impl FnMut(u32) -> Result<T, E>,
+) -> Result<(T, u32), (E, u32)> {
+    let mut n = 0;
+    loop {
+        n += 1;
+        match tentativa(n) {
+            Ok(v) => return Ok((v, n)),
+            Err(e) if eh_prazo(&e) && n < MAX_TENTATIVAS => continue,
+            Err(e) => return Err((e, n)),
+        }
+    }
+}
+
 /// Uma trilha pedida. As de contrato aceitam qualquer
 /// driver (é a porta da demonstração com o falso e da
 /// injeção de falha nos testes); as de coreografia são
