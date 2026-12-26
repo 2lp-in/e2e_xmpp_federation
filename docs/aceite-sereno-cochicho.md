@@ -57,3 +57,22 @@ caso a caso, e fora deste instrumento.
   medido nesta rodada; se um aparecer, vira ticket
   novo nomeado, nunca conserto aqui.
 - Laudo ph9 com as quatro seções.
+
+## Resultado (2026-12-26)
+
+Rodada executada pelo runner com as duas trilhas,
+pacote `docs/sessions/2026-12-26-aceite-par` (exit
+0) e matriz regenerada (8 pacotes, 104 células na
+visão atual: 38 passa, 35 aguardando SUT, 22 sem
+implementação, 7 não executado, 2 não suportado
+declarado):
+
+- Via Sereno: C1–C8 e OM1–OM3 `aguardando SUT`,
+  com a evidência da sonda do #13 e os gates
+  sereno#8/#9.
+- Direto × Burburinho: C1 `não suportado
+  (declarado)` — sem transporte comum — e C2–C8
+  `não executado` pela pré-condição.
+
+Nenhum defeito novo medido; nenhum ticket novo
+precisou nascer desta rodada.
