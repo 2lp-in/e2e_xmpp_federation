@@ -79,6 +79,15 @@ impl std::fmt::Display for ErroAgente {
 
 impl std::error::Error for ErroAgente {}
 
+/// A forma de uma entrega de mensagem de JID bare
+/// numa sessão com carbons (ticket #37): o original
+/// direto, ou a cópia `<received>` embrulhada.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntregaBare {
+    Original(String),
+    CarbonRecebido(String),
+}
+
 /// O resultado de uma consulta ao arquivo (C6).
 #[derive(Debug)]
 pub struct ArquivoMam {
@@ -619,6 +628,22 @@ impl Agente {
                     .unwrap_or(false)
                 && el.contains(&alvo)
         })
+    }
+
+    /// Espera a entrega de uma mensagem de JID bare
+    /// nesta sessão e classifica a forma (ticket #37):
+    /// a mensagem direta é `Original`; embrulhada em
+    /// `<received>` de carbons, é `CarbonRecebido`. É a
+    /// régua do C7 depois da sucessão do burburinho#68:
+    /// o passo mede a forma que chegar, não presume.
+    pub fn esperar_entrega_bare(&mut self, corpo: &str) -> Result<EntregaBare, ErroAgente> {
+        let alvo = format!("<body>{}</body>", escapar(corpo));
+        let el = self.esperar_elemento("C7", |el| el.contains("<message") && el.contains(&alvo))?;
+        if el.contains("urn:xmpp:carbons:2") && el.contains("<received") {
+            Ok(EntregaBare::CarbonRecebido(el))
+        } else {
+            Ok(EntregaBare::Original(el))
+        }
     }
 
     pub fn esperar_carbon(&mut self, trecho: &str) -> Result<String, ErroAgente> {

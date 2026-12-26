@@ -506,10 +506,13 @@ pub fn burburinho() -> TrilhaResultado {
         }
     });
 
-    // C7 com a guarda do burburinho#68: a cópia `sent`
-    // tem que chegar; a de chegada é a divergência
-    // nomeada — original no recurso de prioridade −1,
-    // sem `received`. Qualquer outra forma é falha.
+    // C7 com a guarda da sucessão do burburinho#68
+    // (ticket #37): o passo mede a forma que chegar no
+    // recurso de prioridade −1. A forma corrigida —
+    // original no recurso principal, cópia `received`
+    // no tablet — é `passa`; a forma antiga — original
+    // no tablet — segue nomeada como a divergência.
+    // A cópia `sent` é cobrada nas duas formas.
     r.passo_com_resultado("C7", Via::C2s, |e| {
         let (mut alice2, _) = e.conectar("alice", "tablet", false, 10)?;
         alice2.ligar_carbons().map_err(erro_agente)?;
@@ -519,22 +522,18 @@ pub fn burburinho() -> TrilhaResultado {
         let bob = e.bob.as_mut().unwrap();
         bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
             .map_err(erro_agente)?;
-        // A forma divergente exata: o tablet recebe o
-        // ORIGINAL…
-        alice2
+        // O original tem que pousar no recurso
+        // principal — nas duas formas ele pousa; se
+        // não pousar, é falha nova, não a divergência.
+        let alice = e.alice.as_mut().unwrap();
+        alice
             .esperar_mensagem("bob@alfa.test", "copia pra familia")
-            .map_err(|err| {
-                format!(
-                    "guarda do burburinho#68: o tablet não recebeu o ORIGINAL da mensagem de bare: {err:?}"
-                )
-            })?;
-        // …e não recebe a cópia `received`.
-        if alice2.esperar_carbon("copia pra familia").is_ok() {
-            return Err(
-                "guarda do burburinho#68: o tablet recebeu a cópia received — a divergência mudou, revisar o C7"
-                    .to_string(),
-            );
-        }
+            .map_err(erro_agente)?;
+        // A classificação da entrega no tablet é a
+        // medição do passo.
+        let forma = alice2
+            .esperar_entrega_bare("copia pra familia")
+            .map_err(erro_agente)?;
         // A cópia `sent` funciona e segue cobrada.
         let alice = e.alice.as_mut().unwrap();
         alice
@@ -544,13 +543,19 @@ pub fn burburinho() -> TrilhaResultado {
             .esperar_carbon("saindo com copia")
             .map_err(erro_agente)?;
         alice2.sair().map_err(erro_agente)?;
-        Ok((
-            Resultado::Divergencia {
-                ticket: "burburinho#68",
-                detalhe: "C7-chegada: original entregue ao recurso de prioridade −1, sem cópia received (desenho documentado dele, contra RFC 6121 §8.5.2.1.1 e a coreografia C7); a cópia sent chega".to_string(),
-            },
-            "sent ok; chegada na forma divergente do burburinho#68".to_string(),
-        ))
+        match forma {
+            crate::agente::EntregaBare::CarbonRecebido(_) => Ok((
+                Resultado::Passa,
+                "original no principal, cópia received no tablet, cópia sent ok".to_string(),
+            )),
+            crate::agente::EntregaBare::Original(_) => Ok((
+                Resultado::Divergencia {
+                    ticket: "burburinho#68",
+                    detalhe: "C7-chegada: original entregue ao recurso de prioridade −1, sem cópia received (contra RFC 6121 §8.5.2.1.1 e a coreografia C7); a cópia sent chega".to_string(),
+                },
+                "sent ok; chegada na forma divergente do burburinho#68".to_string(),
+            )),
+        }
     });
 
     r.passo("C8", Via::C2s, |e| {
