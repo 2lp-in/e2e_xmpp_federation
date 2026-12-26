@@ -1,0 +1,5 @@
+1 burburinho ouvindo: 0.0.0.0:37647 (STARTTLS) e 0.0.0.0:32863 (Direct TLS); s2s em 0.0.0.0:38245 (STARTTLS) e 0.0.0.0:33247 (Direct TLS)
+2 sessão -: Dropped conexão fechada no meio da negociação
+3 sessão s2s - → -: Dropped conexão fechada no meio da negociação
+4 conexão encerrada: ERR_TLS: handshake: unexpected end of file
+5 conexão s2s encerrada: ERR_TLS: handshake: unexpected end of file

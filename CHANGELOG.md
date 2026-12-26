@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Bancada conteinerizada (ticket #39): os servidores
+  da bancada viraram contêineres descartáveis por
+  provisionamento, sobre um podman rootless instalado
+  inteiramente na home (`~/.local/podman-*/`, storage
+  em `~/.local/share/containers/`). O Prosody pinado
+  0.12.4-1build3 é a imagem
+  `localhost/e2e-prosody:0.12.4-1build3` (versão como
+  rótulo conferido no provisionar) e o Burburinho é a
+  imagem `localhost/e2e-burburinho:<commit>` do
+  artefato; operações internas rodam em contêiner
+  descartável irmão (o ambiente recusa `setns`).
+  Receitas em `scripts/instalar-conteineres-persistente.sh`
+  e `scripts/construir-imagens-bancada.sh`, prova em
+  `scripts/verificar-bancada-conteineres.sh`, desenho
+  e limites medidos do ambiente em
+  `docs/conteineres.md`. A rodada de aceite repetiu o
+  placar pré-migração nas 106 células (pacotes
+  `2026-12-26-pre-migracao` e `2026-12-26-pos-migracao`).
+  A extração do Prosody pra home está aposentada no
+  repo (driver e receita antiga fora); a remoção
+  física da árvore é o passo final pós-Tranche 5.
 - Régua de repetição registrada (ticket #35): a
   SPEC-001 ganha a regra permanente de contenção
   (teto de 5 tentativas, repetição só da falha de

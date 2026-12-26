@@ -1,0 +1,4 @@
+1 provisionada alfa.test cenario=CaBancada
+2 conta criada alice
+3 disco lido
+4 desmontada

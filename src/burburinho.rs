@@ -3,19 +3,20 @@
 //! implementando o contrato do ticket #5. O desenho mora
 //! em `docs/burburinho.md`.
 //!
-//! A instância é um processo `burburinho serve` por
-//! provisionamento — binário construído pela bancada a
-//! partir de um commit registrado da fonte — num
-//! namespace de montagem privado com o `resolv.conf` da
-//! bancada, e com a CA da bancada injetada na loja do
-//! sistema dele via `SSL_CERT_FILE`.
+//! A instância é um contêiner descartável por
+//! provisionamento (ticket #39) — a imagem é construída
+//! pela bancada a partir do binário de um commit
+//! registrado da fonte — com o `resolv.conf` da bancada
+//! montado sobre o `/etc/resolv.conf` dele, e com a CA
+//! da bancada injetada na loja do sistema dele via
+//! `SSL_CERT_FILE`.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -266,7 +267,9 @@ struct Instancia {
     enderecos: Enderecos,
     senha_servico: String,
     contas: HashSet<String>,
-    processo: Child,
+    /// O nome do contêiner da instância no runtime: é ele
+    /// que a desmontagem para e remove (ticket #39).
+    container: String,
     /// O respondedor DNS próprio da instância — ausente
     /// quando a rodada dona da tabela compartilhada
     /// (#11) é quem responde.
@@ -290,6 +293,9 @@ pub struct BurburinhoDriver {
     /// próprios SRV na tabela, mas não sobe respondedor.
     dns_externo: bool,
     artefato: Option<Artefato>,
+    /// A imagem do artefato no storage do runtime,
+    /// garantida no provisionamento (ticket #39).
+    imagem: Option<String>,
 }
 
 impl BurburinhoDriver {
@@ -305,6 +311,7 @@ impl BurburinhoDriver {
             tabela: TabelaDns::nova(),
             dns_externo: false,
             artefato: None,
+            imagem: None,
         }
     }
 
@@ -319,6 +326,7 @@ impl BurburinhoDriver {
             tabela: TabelaDns::nova(),
             dns_externo: false,
             artefato: None,
+            imagem: None,
         }
     }
 
@@ -334,6 +342,7 @@ impl BurburinhoDriver {
             tabela,
             dns_externo: true,
             artefato: None,
+            imagem: None,
         }
     }
 
@@ -412,15 +421,18 @@ fn ler_logs_do_arquivo(log: &Path) -> Vec<LinhaLog> {
         .collect()
 }
 
-fn rabo_do_log(log: &Path) -> String {
-    let linhas = ler_logs_do_arquivo(log);
-    linhas
-        .iter()
-        .rev()
-        .take(5)
-        .map(|l| l.texto.as_str())
-        .collect::<Vec<_>>()
-        .join(" | ")
+/// Traz o log do contêiner pro arquivo da instância: a
+/// saída do servidor é do runtime (`podman logs`), e o
+/// arquivo é a forma que o restante da bancada lê —
+/// coletar e desmontar sincronizam antes de ler.
+fn sincronizar_logs(inst: &Instancia) {
+    if let Ok(texto) = crate::conteiner::executar(
+        &["logs".to_string(), inst.container.clone()],
+        None,
+        Duration::from_secs(30),
+    ) {
+        let _ = fs::write(&inst.log, texto);
+    }
 }
 
 impl Driver for BurburinhoDriver {
@@ -439,6 +451,18 @@ impl Driver for BurburinhoDriver {
         // O artefato é um commit: prepara (ou reaproveita
         // do cache) antes de qualquer efeito na instância.
         let artefato = preparar_artefato()?;
+        // A imagem do artefato é garantida no storage do
+        // runtime: o provisionar sobe contêiner, nunca o
+        // binário solto (ticket #39).
+        let staging = raiz_cache()?.join("imagem");
+        let imagem = crate::conteiner::garantir_imagem_burburinho(
+            &artefato.commit,
+            &artefato.binario,
+            &artefato.sha256,
+            &staging,
+        )
+        .map_err(ErroDriver::Provisionamento)?;
+        self.imagem = Some(imagem);
         self.artefato = Some(artefato);
 
         let n = CONTADOR.fetch_add(1, Ordering::SeqCst);
@@ -452,7 +476,7 @@ impl Driver for BurburinhoDriver {
     }
 
     fn criar_conta(&mut self, usuario: &str, senha: &str) -> Result<(), ErroDriver> {
-        let (binario, config, dominio) = match &self.estado {
+        let (imagem, dir, config, dominio) = match &self.estado {
             Estado::Provisionada(i) => {
                 if i.contas.contains(usuario) {
                     return Err(ErroDriver::Conta(format!(
@@ -460,18 +484,17 @@ impl Driver for BurburinhoDriver {
                         i.dominio
                     )));
                 }
-                let binario = self
-                    .artefato
-                    .as_ref()
-                    .map(|a| a.binario.clone())
-                    .ok_or_else(|| ErroDriver::Conta("artefato não preparado".to_string()))?;
-                (binario, i.config.clone(), i.dominio.clone())
+                let imagem = self
+                    .imagem
+                    .clone()
+                    .ok_or_else(|| ErroDriver::Conta("imagem não preparada".to_string()))?;
+                (imagem, i.dir.clone(), i.config.clone(), i.dominio.clone())
             }
             _ => {
                 return Err(ErroDriver::Conta("instância não provisionada".to_string()));
             }
         };
-        criar_conta_cli(&binario, &config, usuario, &dominio, senha)?;
+        criar_conta_cli(&imagem, &dir, &config, usuario, &dominio, senha)?;
         if let Estado::Provisionada(i) = &mut self.estado {
             i.contas.insert(usuario.to_string());
         }
@@ -512,7 +535,10 @@ impl Driver for BurburinhoDriver {
 
     fn coletar_logs(&self) -> Result<Vec<LinhaLog>, ErroDriver> {
         match &self.estado {
-            Estado::Provisionada(i) => Ok(ler_logs_do_arquivo(&i.log)),
+            Estado::Provisionada(i) => {
+                sincronizar_logs(i);
+                Ok(ler_logs_do_arquivo(&i.log))
+            }
             Estado::Desmontada => Ok(self.logs_guardados.clone()),
             Estado::NaoProvisionada => Ok(Vec::new()),
         }
@@ -528,24 +554,16 @@ impl Driver for BurburinhoDriver {
                 ));
             }
         };
+        sincronizar_logs(&inst);
         self.logs_guardados = ler_logs_do_arquivo(&inst.log);
-        let pid = inst.processo.id();
-        // SIGTERM primeiro, com prazo curto; SIGKILL se o
-        // processo ficar. O namespace de montagem morre
-        // com ele.
-        let _ = Command::new("kill").arg(pid.to_string()).output();
-        let limite = Instant::now() + Duration::from_secs(3);
-        while Path::new(&format!("/proc/{pid}")).exists() && Instant::now() < limite {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        if Path::new(&format!("/proc/{pid}")).exists() {
-            let _ = inst.processo.kill();
-        }
-        let _ = inst.processo.wait();
+        crate::conteiner::parar_remover(&inst.container);
         if let Some(d) = &mut inst.dns {
             d.parar();
         }
-        let processo_ausente = !Path::new(&format!("/proc/{pid}")).exists();
+        // O fato cobrado é o contêiner ausente, conferido
+        // pelo runtime: se a própria conferência falhar,
+        // a ausência não está provada e o fato é falso.
+        let processo_ausente = matches!(crate::conteiner::existe(&inst.container), Ok(false));
         let portas = [
             inst.enderecos.c2s_starttls,
             inst.enderecos.c2s_direct_tls,
@@ -571,54 +589,59 @@ impl Driver for BurburinhoDriver {
 }
 
 /// Cria a conta pela via nativa do servidor sob teste:
+/// um contêiner descartável da imagem dele roda
 /// `burburinho --config <cfg> user add <jid>`, com a
-/// senha na primeira linha do stdin. A escrita é no
-/// SQLite da instância, que o servidor em execução
-/// também abre: uma recusa transitória por trava de
-/// banco tenta de novo algumas vezes antes de virar
-/// erro nomeado.
+/// senha na primeira linha do stdin e o diretório da
+/// instância montado no mesmo caminho (ticket #39). A
+/// escrita é no SQLite da instância, que o servidor em
+/// execução também abre: uma recusa transitória por
+/// trava de banco tenta de novo algumas vezes antes de
+/// virar erro nomeado.
 fn criar_conta_cli(
-    binario: &Path,
+    imagem: &str,
+    dir: &Path,
     config: &Path,
     usuario: &str,
     dominio: &str,
     senha: &str,
 ) -> Result<(), ErroDriver> {
-    if binario.as_os_str().is_empty() {
-        return Err(ErroDriver::Conta("artefato não preparado".to_string()));
+    if imagem.is_empty() {
+        return Err(ErroDriver::Conta("imagem não preparada".to_string()));
     }
     let jid = format!("{usuario}@{dominio}");
+    let montagens = [crate::conteiner::Montagem {
+        origem: dir.to_path_buf(),
+        destino: dir.to_path_buf(),
+        somente_leitura: false,
+    }];
+    let comando = [
+        crate::conteiner::BINARIO_NA_IMAGEM.to_string(),
+        "--config".to_string(),
+        config.display().to_string(),
+        "user".to_string(),
+        "add".to_string(),
+        jid.clone(),
+    ];
+    let stdin = format!("{senha}\n");
     let mut ultimo = String::new();
     for tentativa in 0..5 {
         if tentativa > 0 {
             std::thread::sleep(Duration::from_millis(300));
         }
-        let mut filho = Command::new(binario)
-            .arg("--config")
-            .arg(config)
-            .args(["user", "add", &jid])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| ErroDriver::Conta(format!("user add: {e}")))?;
-        if let Some(mut stdin) = filho.stdin.take() {
-            use std::io::Write;
-            let _ = stdin.write_all(format!("{senha}\n").as_bytes());
-        }
-        let saida = filho
-            .wait_with_output()
-            .map_err(|e| ErroDriver::Conta(format!("user add: {e}")))?;
-        if saida.status.success() {
-            return Ok(());
-        }
-        ultimo = format!(
-            "user add {jid} saiu {}: {}",
-            saida.status,
-            String::from_utf8_lossy(&saida.stderr).trim()
-        );
-        if !ultimo.contains("locked") && !ultimo.contains("busy") {
-            break;
+        match crate::conteiner::executar_descartavel(
+            imagem,
+            &montagens,
+            &[],
+            &comando,
+            Some(stdin.as_bytes()),
+        ) {
+            Ok(_) => return Ok(()),
+            Err(e) => {
+                ultimo = format!("user add {jid}: {e}");
+                if !ultimo.contains("locked") && !ultimo.contains("busy") {
+                    break;
+                }
+            }
         }
     }
     Err(ErroDriver::Conta(ultimo))
@@ -626,10 +649,6 @@ fn criar_conta_cli(
 
 impl BurburinhoDriver {
     fn subir_instancia(&mut self, dir: &Path, pedido: &Pedido) -> Result<(), ErroDriver> {
-        let artefato = self
-            .artefato
-            .as_ref()
-            .ok_or_else(|| ErroDriver::Provisionamento("artefato não preparado".to_string()))?;
         let data = dir.join("data");
         let certs = dir.join("certs");
         fs::create_dir_all(&data)
@@ -702,69 +721,77 @@ impl BurburinhoDriver {
         };
 
         let log_path = dir.join("burburinho.log");
-        let log_file = fs::File::create(&log_path)
-            .map_err(|e| ErroDriver::Provisionamento(format!("log: {e}")))?;
-        let log_err = log_file
-            .try_clone()
-            .map_err(|e| ErroDriver::Provisionamento(format!("log: {e}")))?;
 
-        // O processo sobe no namespace de montagem dele:
-        // bind do resolv.conf da bancada e exec do serve,
-        // com a CA da bancada como loja do sistema via
-        // SSL_CERT_FILE (a loja dele é a do SO, carregada
-        // pelo rustls-native-certs, que honra a variável).
-        let script = format!(
-            "mount --bind '{}' /etc/resolv.conf && exec '{}' --config '{}' serve",
-            resolv.display(),
-            artefato.binario.display(),
-            config.display(),
+        // A instância sobe como contêiner da imagem do
+        // artefato: o diretório montado no mesmo caminho
+        // que tem no host (a config acima vale byte a byte
+        // dentro dele), o resolv.conf da bancada sobre o
+        // `/etc/resolv.conf` dele, e a CA da bancada como
+        // loja do sistema via SSL_CERT_FILE (a loja dele é
+        // a do SO, carregada pelo rustls-native-certs, que
+        // honra a variável). Daqui em diante, qualquer
+        // erro derruba o contêiner e o respondedor antes
+        // de voltar.
+        let nome = format!(
+            "e2e-burburinho-{}-{}",
+            std::process::id(),
+            CONTADOR.load(Ordering::SeqCst)
         );
-        let processo = Command::new("unshare")
-            .args(["-m", "sh", "-c", &script])
-            .env("SSL_CERT_FILE", &ca_path)
-            .stdout(Stdio::from(log_file))
-            .stderr(Stdio::from(log_err))
-            .spawn();
-        let mut processo = match processo {
-            Ok(p) => p,
-            Err(e) => {
-                if let Some(d) = &mut dns {
-                    d.parar();
-                }
-                return Err(ErroDriver::Provisionamento(format!(
-                    "subir o processo: {e}"
-                )));
-            }
-        };
+        let imagem = self
+            .imagem
+            .clone()
+            .ok_or_else(|| ErroDriver::Provisionamento("imagem não preparada".to_string()))?;
+        let ca_caminho = ca_path.clone();
+        let resultado = (|| -> Result<(), ErroDriver> {
+            crate::conteiner::subir_destacado(
+                &nome,
+                &imagem,
+                &[
+                    crate::conteiner::Montagem {
+                        origem: dir.to_path_buf(),
+                        destino: dir.to_path_buf(),
+                        somente_leitura: false,
+                    },
+                    crate::conteiner::Montagem {
+                        origem: resolv.clone(),
+                        destino: PathBuf::from("/etc/resolv.conf"),
+                        somente_leitura: true,
+                    },
+                ],
+                &[("SSL_CERT_FILE", &ca_caminho)],
+                &[
+                    crate::conteiner::BINARIO_NA_IMAGEM.to_string(),
+                    "--config".to_string(),
+                    config.display().to_string(),
+                    "serve".to_string(),
+                ],
+            )
+            .map_err(ErroDriver::Provisionamento)?;
 
-        // As quatro portas provam a subida.
-        let limite = Instant::now() + Duration::from_secs(20);
-        for p in [p_c2s, p_c2s_tls, p_s2s, p_s2s_tls] {
-            loop {
-                if TcpStream::connect(("127.0.0.1", p)).is_ok() {
-                    break;
-                }
-                if let Ok(Some(status)) = processo.try_wait() {
-                    if let Some(d) = &mut dns {
-                        d.parar();
+            // As quatro portas provam a subida.
+            let limite = Instant::now() + Duration::from_secs(20);
+            for p in [p_c2s, p_c2s_tls, p_s2s, p_s2s_tls] {
+                loop {
+                    if TcpStream::connect(("127.0.0.1", p)).is_ok() {
+                        break;
                     }
-                    return Err(ErroDriver::PortaNaoAbriu(format!(
-                        "processo saiu {status} antes da porta {p}; log: {}",
-                        rabo_do_log(&log_path)
-                    )));
-                }
-                if Instant::now() > limite {
-                    let _ = processo.kill();
-                    if let Some(d) = &mut dns {
-                        d.parar();
+                    if Instant::now() > limite {
+                        return Err(ErroDriver::PortaNaoAbriu(format!(
+                            "porta {p} não abriu; log: {}",
+                            rabo_logs_conteiner(&nome)
+                        )));
                     }
-                    return Err(ErroDriver::PortaNaoAbriu(format!(
-                        "porta {p} não abriu; log: {}",
-                        rabo_do_log(&log_path)
-                    )));
+                    std::thread::sleep(Duration::from_millis(100));
                 }
-                std::thread::sleep(Duration::from_millis(100));
             }
+            Ok(())
+        })();
+        if let Err(e) = resultado {
+            crate::conteiner::parar_remover(&nome);
+            if let Some(d) = &mut dns {
+                d.parar();
+            }
+            return Err(e);
         }
 
         let senha_servico = format!(
@@ -773,13 +800,14 @@ impl BurburinhoDriver {
             CONTADOR.load(Ordering::SeqCst)
         );
         if let Err(e) = criar_conta_cli(
-            &artefato.binario,
+            &imagem,
+            dir,
             &config,
             USUARIO_SERVICO,
             &pedido.dominio,
             &senha_servico,
         ) {
-            let _ = processo.kill();
+            crate::conteiner::parar_remover(&nome);
             if let Some(d) = &mut dns {
                 d.parar();
             }
@@ -810,9 +838,23 @@ impl BurburinhoDriver {
             },
             senha_servico,
             contas,
-            processo,
+            container: nome,
             dns,
         }));
         Ok(())
+    }
+}
+
+/// O rabo do log de um contêiner que não subiu: as
+/// últimas linhas do `podman logs` dele, pra o erro de
+/// porta nomear a causa em vez de só o sintoma.
+fn rabo_logs_conteiner(nome: &str) -> String {
+    match crate::conteiner::executar(
+        &["logs".to_string(), nome.to_string()],
+        None,
+        Duration::from_secs(30),
+    ) {
+        Ok(texto) => texto.lines().rev().take(5).collect::<Vec<_>>().join(" | "),
+        Err(e) => format!("(log indisponível: {e})"),
     }
 }

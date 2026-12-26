@@ -1,0 +1,28 @@
+1 Dec 26 14:24:14 startup	info	Hello and welcome to Prosody version 0.12.4
+2 Dec 26 14:24:15 startup	info	Prosody is using the epoll backend for connection handling
+3 Dec 26 14:24:15 portmanager	info	Activated service 's2s' on [*]:40749, [::]:40749
+4 Dec 26 14:24:15 portmanager	info	Activated service 's2s_direct_tls' on no ports
+5 Dec 26 14:24:15 alfa.test:tls	info	Certificates loaded
+6 Dec 26 14:24:15 portmanager	info	Activated service 'c2s' on [*]:35731, [::]:35731
+7 Dec 26 14:24:15 portmanager	info	Activated service 'c2s_direct_tls' on no ports
+8 Dec 26 14:24:15 portmanager	info	Activated service 'legacy_ssl' on [*]:36381, [::]:36381
+9 Dec 26 14:24:16 mod_posix	info	Prosody is about to detach from the console, disabling further console output
+10 Dec 26 14:24:16 mod_posix	info	Successfully daemonized to PID 1921326
+11 Dec 26 14:24:16 c2s5cbc024c39d0	info	Client connected
+12 Dec 26 14:24:16 c2s5cbc024c39d0	info	Client disconnected: connection closed
+13 Dec 26 14:24:16 mod_cron	info	Running periodic tasks
+14 Dec 26 14:24:17 c2s5cbc024affa0	info	Client connected
+15 Dec 26 14:24:17 c2s5cbc024affa0	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+16 Dec 26 14:24:17 c2s5cbc024affa0	info	Authenticated as alice@alfa.test
+17 Dec 26 14:24:18 s2sout5cbc024b5590	info	Stream encrypted (TLSv1.3 with TLS_AES_128_GCM_SHA256)
+18 Dec 26 14:24:18 s2sout5cbc024b5590	info	Outgoing s2s connection alfa.test->beta.test complete
+19 Dec 26 14:24:19 s2sin5cbc02242e50	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+20 Dec 26 14:24:19 alfa.test:saslauth	info	Accepting SASL EXTERNAL identity from beta.test
+21 Dec 26 14:24:19 s2sin5cbc02242e50	info	Incoming s2s connection beta.test->alfa.test complete
+1 burburinho ouvindo: 0.0.0.0:46701 (STARTTLS) e 0.0.0.0:46265 (Direct TLS); s2s em 0.0.0.0:41337 (STARTTLS) e 0.0.0.0:44101 (Direct TLS)
+2 sessão -: Dropped conexão fechada no meio da negociação
+3 conexão encerrada: ERR_TLS: handshake: unexpected end of file
+4 sessão s2s - → -: Dropped conexão fechada no meio da negociação
+5 conexão s2s encerrada: ERR_TLS: handshake: unexpected end of file
+6 sessão carol@beta.test/sonda: ClientClosed 
+7 s2s: presença de alice@alfa.test pra carol@beta.test descartada: sem assinatura aprovada
