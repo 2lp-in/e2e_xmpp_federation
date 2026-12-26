@@ -272,12 +272,13 @@ fn portas_do_processo(pid: u32) -> Vec<u16> {
         if let Ok(conteudo) = fs::read_to_string(tabela) {
             for linha in conteudo.lines().skip(1) {
                 let campos: Vec<&str> = linha.split_whitespace().collect();
-                if campos.len() > 9 && campos[3] == "0A" && inodes.iter().any(|i| i == campos[9]) {
-                    if let Some(hex) = campos[1].rsplit(':').next() {
-                        if let Ok(p) = u16::from_str_radix(hex, 16) {
-                            portas.push(p);
-                        }
-                    }
+                if campos.len() > 9
+                    && campos[3] == "0A"
+                    && inodes.iter().any(|i| i == campos[9])
+                    && let Some(hex) = campos[1].rsplit(':').next()
+                    && let Ok(p) = u16::from_str_radix(hex, 16)
+                {
+                    portas.push(p);
                 }
             }
         }
