@@ -21,7 +21,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
 use crate::agente::conexao::{self, Conexao};
 use crate::agente::scram::ScramCliente;
-use crate::agente::stanza::EventoXml;
+use crate::agente::stanza::{ErroLeitura, EventoXml};
 use crate::dns::TabelaDns;
 use crate::driver::{
     AnuncioDisco, Capacidades, CenarioCertificado, Driver, Enderecos, ErroDriver, LinhaLog, Pedido,
@@ -822,7 +822,27 @@ fn esperar_features(con: &mut Conexao) -> Result<String, String> {
     esperar_elemento(con, |el| el.contains("stream:features"))
 }
 
+/// Prazo total de espera por um elemento neste caminho
+/// (disco e autenticação). O soquete lê com prazo curto
+/// (50 ms) por desenho, então a espera é um laço: uma
+/// leitura vazia NÃO encerra a espera — só o prazo
+/// total. (Diagnóstico do ticket #7: sem o laço, a
+/// primeira janela de 50 ms era a espera inteira, e o
+/// disco contra o ejabberd — BEAM sob contenção —
+/// falhava em ~100 ms, muito antes dos 15 s que o
+/// caminho do disco declara.)
+const PRAZO_ESPERA_ELEMENTO: Duration = Duration::from_secs(15);
+
 fn esperar_elemento(con: &mut Conexao, pred: impl Fn(&str) -> bool) -> Result<String, String> {
+    esperar_elemento_ate(con, pred, PRAZO_ESPERA_ELEMENTO)
+}
+
+fn esperar_elemento_ate(
+    con: &mut Conexao,
+    pred: impl Fn(&str) -> bool,
+    prazo: Duration,
+) -> Result<String, String> {
+    let limite = Instant::now() + prazo;
     loop {
         match con.leitor.proximo() {
             Ok(Some(EventoXml::Elemento(el))) => {
@@ -832,6 +852,11 @@ fn esperar_elemento(con: &mut Conexao, pred: impl Fn(&str) -> bool) -> Result<St
             }
             Ok(Some(_)) => {}
             Ok(None) => return Err("fim do stream".to_string()),
+            Err(ErroLeitura::Timeout) => {
+                if Instant::now() >= limite {
+                    return Err("leitura: Timeout".to_string());
+                }
+            }
             Err(e) => return Err(format!("leitura: {e:?}")),
         }
     }
@@ -919,5 +944,117 @@ mod testes_imagem {
             "{erro:?}"
         );
         unsafe { limpar_podman() };
+    }
+}
+
+#[cfg(test)]
+mod testes_espera {
+    use super::*;
+    use crate::agente::stanza::LeitorXml;
+    use std::io::Read;
+
+    /// Leitor roteirizado: devolve `timeouts` leituras
+    /// vazias (TimedOut), depois serve `dados` e, no
+    /// fim, EOF — ou um erro fatal imediato, se
+    /// `fatal` estiver ligado.
+    struct LeitorRoteirizado {
+        timeouts: usize,
+        dados: Vec<u8>,
+        pos: usize,
+        fatal: bool,
+    }
+
+    impl LeitorRoteirizado {
+        fn com(dados: &str, timeouts: usize) -> Self {
+            LeitorRoteirizado {
+                timeouts,
+                dados: dados.as_bytes().to_vec(),
+                pos: 0,
+                fatal: false,
+            }
+        }
+    }
+
+    impl Read for LeitorRoteirizado {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.fatal {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionReset,
+                    "corte roteirizado",
+                ));
+            }
+            if self.timeouts > 0 {
+                self.timeouts -= 1;
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "vazio roteirizado",
+                ));
+            }
+            if self.pos >= self.dados.len() {
+                return Ok(0);
+            }
+            let n = buf.len().min(self.dados.len() - self.pos);
+            buf[..n].copy_from_slice(&self.dados[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    fn conexao_com(leitor: LeitorRoteirizado) -> Conexao {
+        Conexao {
+            leitor: LeitorXml::new(Box::new(leitor) as Box<dyn Read + Send>),
+            escritor: Box::new(std::io::sink()),
+            soquete: None,
+        }
+    }
+
+    #[test]
+    fn espera_sobrevive_a_leituras_vazias_ate_o_elemento() {
+        // Três janelas vazias antes do dado: a espera
+        // antiga morria na primeira; a nova chega ao
+        // elemento, pulando o que não casa.
+        let leitor = LeitorRoteirizado::com(
+            "<presence/><stream:features><mechanisms/></stream:features>",
+            3,
+        );
+        let mut con = conexao_com(leitor);
+        let el = esperar_elemento_ate(
+            &mut con,
+            |e| e.contains("stream:features"),
+            Duration::from_secs(5),
+        )
+        .expect("o elemento chega depois das janelas vazias");
+        assert!(el.contains("stream:features"), "{el}");
+    }
+
+    #[test]
+    fn espera_desiste_no_prazo_total_com_o_erro_de_sempre() {
+        let leitor = LeitorRoteirizado::com("", usize::MAX);
+        let mut con = conexao_com(leitor);
+        let inicio = Instant::now();
+        let erro = esperar_elemento_ate(&mut con, |_| true, Duration::from_millis(200))
+            .expect_err("sem dado nenhum, a espera expira");
+        assert_eq!(erro, "leitura: Timeout");
+        assert!(
+            inicio.elapsed() >= Duration::from_millis(200),
+            "desistiu antes do prazo: {:?}",
+            inicio.elapsed()
+        );
+    }
+
+    #[test]
+    fn erro_fatal_de_leitura_nao_vira_espera() {
+        let mut leitor = LeitorRoteirizado::com("", 0);
+        leitor.fatal = true;
+        let mut con = conexao_com(leitor);
+        let inicio = Instant::now();
+        let erro = esperar_elemento_ate(&mut con, |_| true, Duration::from_secs(30))
+            .expect_err("erro fatal encerra na hora");
+        assert!(erro.starts_with("leitura: Io"), "{erro}");
+        assert!(
+            inicio.elapsed() < Duration::from_secs(5),
+            "erro fatal esperou: {:?}",
+            inicio.elapsed()
+        );
     }
 }

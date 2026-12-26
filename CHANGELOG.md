@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Harness descartável do ejabberd (ticket #7): o
+  ejabberd 23.10-1 pinado virou o terceiro servidor
+  da bancada, como imagem descartável por
+  provisionamento no molde do ticket #39, com
+  driver próprio (`src/ejabberd.rs`), suíte de
+  contrato, rodada c2s (C1–C8) e rodada s2s
+  EXTERNAL verdes no pacote
+  `docs/sessions/2026-12-26-ejabberd-estreia/` e as
+  linhas dele atualizadas na matriz consolidada.
+  A validação achou e corrigiu três prazos da
+  bancada (nenhum defeito do SUT): a espera de
+  elemento do caminho do disco virou laço com
+  prazo total de 15 s (antes morria na primeira
+  janela de leitura de 50 ms), a espera das portas
+  do ejabberd subiu pra 300 s e a espera da entrega
+  federada na rodada s2s dele pra 30 s. O restante
+  da mutação do fluxo do driver ficou nomeado no
+  ticket #46.
 - Bancada conteinerizada (ticket #39): os servidores
   da bancada viraram contêineres descartáveis por
   provisionamento, sobre um podman rootless instalado

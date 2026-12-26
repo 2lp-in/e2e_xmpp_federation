@@ -18,10 +18,27 @@ pub struct CaBancada {
     pub der: Vec<u8>,
 }
 
+/// A janela de validade dos certificados da bancada.
+/// O padrão do rcgen (1975–4096) é medido como defeito
+/// contra um SUT real: o `pkix` do ejabberd 23.10
+/// agenda o aviso de expiração com um timer do Erlang
+/// proporcional ao prazo que falta, e o prazo de
+/// ~2070 anos estoura o `start_timer` (badarg) — o
+/// processo do pkix morre e NENHUM certificado carrega
+/// (todo listener TLS vira `no_certfile`), achado do
+/// ticket #7. A janela abaixo é folgada pra bancada
+/// (2020–2035) e curta o bastante pro timer caber:
+/// medido com folha de 9 anos, o pkix sobe limpo.
+fn janela(params: &mut rcgen::CertificateParams) {
+    params.not_before = rcgen::date_time_ymd(2020, 1, 1);
+    params.not_after = rcgen::date_time_ymd(2035, 1, 1);
+}
+
 impl CaBancada {
     pub fn nova() -> CaBancada {
         let mut params = rcgen::CertificateParams::new(vec!["ca.bancada.test".to_string()])
             .expect("params da CA");
+        janela(&mut params);
         // DN próprio e distinto do das folhas: com o DN
         // padrão do rcgen ("rcgen self signed cert") em
         // todos os certificados, o OpenSSL trata a folha
@@ -50,6 +67,7 @@ impl CaBancada {
     ) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
         let mut params =
             rcgen::CertificateParams::new(vec![dominio.to_string()]).expect("params folha");
+        janela(&mut params);
         params
             .distinguished_name
             .push(rcgen::DnType::CommonName, dominio);
@@ -72,6 +90,7 @@ impl CaBancada {
 /// recusa.
 pub fn folha_autoassinada(dominio: &str) -> (Vec<CertificateDer<'static>>, PrivateKeyDer<'static>) {
     let mut params = rcgen::CertificateParams::new(vec![dominio.to_string()]).expect("params auto");
+    janela(&mut params);
     params
         .distinguished_name
         .push(rcgen::DnType::CommonName, dominio);
@@ -235,4 +254,22 @@ pub fn folha_e_do_dominio(folha_der: &[u8], dominio: &str) -> bool {
         Err(_) => return false,
     };
     cert.verify_is_valid_for_subject_name(&nome).is_ok()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::janela;
+
+    #[test]
+    fn janela_e_a_registrada_2020_2035() {
+        // A janela é um fato medido contra o ejabberd
+        // (o pkix morre com o padrão 1975–4096 do rcgen):
+        // esvaziar esta função devolve o padrão e o
+        // defeito volta — este teste é quem cobra.
+        let mut params =
+            rcgen::CertificateParams::new(vec!["x.test".to_string()]).expect("params de teste");
+        janela(&mut params);
+        assert_eq!(params.not_before, rcgen::date_time_ymd(2020, 1, 1));
+        assert_eq!(params.not_after, rcgen::date_time_ymd(2035, 1, 1));
+    }
 }
