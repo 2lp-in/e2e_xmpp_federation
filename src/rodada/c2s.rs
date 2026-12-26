@@ -519,6 +519,17 @@ pub fn burburinho() -> TrilhaResultado {
         alice2
             .anunciar_presenca_prioridade(-1)
             .map_err(erro_agente)?;
+        // Sincronização da corrida medida no #37: um
+        // iq na PRÓPRIA sessão do tablet faz barreira
+        // — as stanzas de uma sessão são processadas
+        // em ordem, e a resposta prova que a presença
+        // de prioridade −1 pousou antes de o bob
+        // mandar. Sem isso, a mensagem pode ser
+        // roteada antes e a forma medida vira a antiga
+        // sem divergência no SUT.
+        alice2
+            .consultar_disco_dominio(DOMINIO)
+            .map_err(erro_agente)?;
         let bob = e.bob.as_mut().unwrap();
         bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
             .map_err(erro_agente)?;

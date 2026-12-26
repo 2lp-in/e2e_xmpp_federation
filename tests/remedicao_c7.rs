@@ -91,6 +91,20 @@ fn medir_c7() -> (Celula, TrilhaResultado) {
         .anunciar_presenca_prioridade(-1)
         .expect("prioridade -1");
     alice.anunciar_presenca().expect("presença da alice");
+    // Sincronização da corrida medida na primeira
+    // rodada do #37: sem uma barreira, a mensagem do
+    // bob pode ser roteada antes de o servidor
+    // processar a prioridade −1 do tablet — e a forma
+    // medida vira a antiga sem divergência nenhuma no
+    // SUT. A barreira é um iq na PRÓPRIA sessão do
+    // tablet: as stanzas de uma sessão são processadas
+    // em ordem, então a resposta prova que a presença
+    // pousou. (O eco da presença pra outra sessão do
+    // mesmo JID não existe neste servidor — medido:
+    // a espera dele estourou o prazo.)
+    tablet
+        .consultar_disco_dominio(DOMINIO)
+        .expect("a barreira de iq na sessão do tablet");
     bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
         .expect("bob manda pro bare");
     // O original pousa no recurso principal.
