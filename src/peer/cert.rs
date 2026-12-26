@@ -266,8 +266,8 @@ mod testes {
         // (o pkix morre com o padrão 1975–4096 do rcgen):
         // esvaziar esta função devolve o padrão e o
         // defeito volta — este teste é quem cobra.
-        let mut params = rcgen::CertificateParams::new(vec!["x.test".to_string()])
-            .expect("params de teste");
+        let mut params =
+            rcgen::CertificateParams::new(vec!["x.test".to_string()]).expect("params de teste");
         janela(&mut params);
         assert_eq!(params.not_before, rcgen::date_time_ymd(2020, 1, 1));
         assert_eq!(params.not_after, rcgen::date_time_ymd(2035, 1, 1));
