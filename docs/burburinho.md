@@ -192,6 +192,12 @@ não: o placar imprime as duas, nomeadas.
   a ser nomeada como divergência `burburinho#68` —
   a célula muda pela medição, não por decreto, e o
   histórico da matriz guarda a divergência original.
+  **Remedido em 2026-12-26** (pacote
+  `docs/sessions/2026-12-26-remedicao-c7/`, SUT no
+  commit `3d34b61`): a forma corrigida medida —
+  original no recurso principal, `received` no
+  tablet, `sent` ok — e a célula virou `passa` na
+  visão atual da matriz.
 
 ## As rodadas do aceite (tests/burburinho.rs)
 
