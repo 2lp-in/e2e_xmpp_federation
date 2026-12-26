@@ -607,8 +607,31 @@ fn texto_config(dir: &Path, dom: &str, portas: (u16, u16, u16, u16)) -> String {
 
 #[cfg(test)]
 mod testes {
-    use super::{ambiente, montagens, texto_config};
+    use super::{FonteCa, ambiente, imagem_ejabberd, montagens, texto_config};
+    use crate::peer::cert::CaBancada;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn imagem_do_pino_e_o_nome_registrado() {
+        // O provisionar procura a imagem por este nome e
+        // confere o rótulo dela contra o pino: nome errado
+        // é imagem errada, sem meio-termo.
+        assert_eq!(imagem_ejabberd(), "localhost/e2e-ejabberd:23.10-1");
+    }
+
+    #[test]
+    fn der_da_fonte_propria_e_o_der_da_ca() {
+        // O DER da fonte é o que ancora o TLS da rodada:
+        // vazio ou truncado não é CA nenhuma — e tem que
+        // ser byte a byte o DER da CA que a fonte guarda.
+        let ca = CaBancada::nova();
+        let esperado = ca.der.clone();
+        let fonte = FonteCa::Propria(Box::new(ca));
+        let der = fonte.der();
+        assert_eq!(der, esperado);
+        assert!(der.len() > 200, "DER de CA real, não stub: {}", der.len());
+        assert_eq!(der[0], 0x30, "DER começa com a SEQUENCE do certificado");
+    }
 
     fn cfg() -> String {
         texto_config(
