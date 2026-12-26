@@ -10,6 +10,7 @@ use super::{Celula, MAX_TENTATIVAS, Resultado, Roteiro, TrilhaResultado, Via, co
 use crate::agente::{Agente, ConfigConexao, ErroAgente};
 use crate::burburinho::BurburinhoDriver;
 use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
+use crate::ejabberd::EjabberdDriver;
 use crate::prosody::ProsodyDriver;
 use std::time::Duration;
 
@@ -716,6 +717,222 @@ pub fn burburinho() -> TrilhaResultado {
     let logs = r.estado.d.coletar_logs().unwrap_or_default();
     let prova = r.estado.d.desmontar();
     encerrar(r, "c2s:burburinho", sut, logs, prova)
+}
+
+// ———————————————————————————————— ejabberd ————————————————————————————————
+
+struct EstadoEjabberd {
+    d: EjabberdDriver,
+    alice: Option<Agente>,
+    bob: Option<Agente>,
+}
+
+impl EstadoEjabberd {
+    fn cfg(&self, usuario: &str, recurso: &str, sm: bool) -> ConfigConexao {
+        let e = self.d.enderecos().expect("enderecos");
+        cfg(
+            e.c2s_starttls.expect("porta c2s"),
+            self.d.ca_der(),
+            usuario,
+            recurso,
+            sm,
+            10,
+        )
+    }
+}
+
+pub fn ejabberd() -> TrilhaResultado {
+    let mut d = EjabberdDriver::novo();
+    let setup = d
+        .provisionar(&pedido(true))
+        .and_then(|_| d.criar_conta("alice", SENHA))
+        .and_then(|_| d.criar_conta("bob", SENHA));
+    let mut r = Roteiro::novo(EstadoEjabberd {
+        d,
+        alice: None,
+        bob: None,
+    });
+    if let Err(e) = setup {
+        r.passo("C1", Via::C2s, move |_| Err(format!("setup: {e:?}")));
+        // Os passos seguintes viram NaoExecutado pelo
+        // motor; o encerramento desmonta o que houver.
+        for f in ["C3", "C4", "C5", "C6", "C7", "C8", "C2"] {
+            r.passo(f, Via::C2s, |_| Ok(String::new()));
+        }
+        let logs = r.estado.d.coletar_logs().unwrap_or_default();
+        let prova = r.estado.d.desmontar();
+        return encerrar(
+            r,
+            "c2s:ejabberd",
+            "ejabberd 23.10-1 (pinado)".into(),
+            logs,
+            prova,
+        );
+    }
+
+    r.passo("C1", Via::C2s, |e| {
+        let alice =
+            Agente::conectar_starttls(&e.cfg("alice", "celular", false)).map_err(erro_agente)?;
+        let bob =
+            Agente::conectar_starttls(&e.cfg("bob", "celular", false)).map_err(erro_agente)?;
+        e.alice = Some(alice);
+        e.bob = Some(bob);
+        Ok("login STARTTLS (SCRAM) das duas pontas".to_string())
+    });
+
+    r.passo("C3", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        let bob = e.bob.as_mut().unwrap();
+        alice.anunciar_presenca().map_err(erro_agente)?;
+        bob.anunciar_presenca().map_err(erro_agente)?;
+        alice
+            .adicionar_roster("bob@alfa.test")
+            .map_err(erro_agente)?;
+        bob.esperar_assinatura_de("alice@alfa.test")
+            .map_err(erro_agente)?;
+        bob.aprovar_assinatura("alice@alfa.test")
+            .map_err(erro_agente)?;
+        alice
+            .esperar_assinatura_de("bob@alfa.test")
+            .map_err(erro_agente)?;
+        alice
+            .aprovar_assinatura("bob@alfa.test")
+            .map_err(erro_agente)?;
+        alice.anunciar_presenca().map_err(erro_agente)?;
+        bob.esperar_presenca("alice@alfa.test", None)
+            .map_err(erro_agente)?;
+        Ok("roster mútuo em both; presença entregue ao assinante".to_string())
+    });
+
+    r.passo("C4", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        let bob = e.bob.as_mut().unwrap();
+        alice
+            .enviar_mensagem("bob@alfa.test", "rodada ejabberd um")
+            .map_err(erro_agente)?;
+        bob.esperar_mensagem("alice@alfa.test", "rodada ejabberd um")
+            .map_err(erro_agente)?;
+        Ok("mensagem ao vivo alice → bob".to_string())
+    });
+
+    r.passo("C5", Via::C2s, |e| {
+        // A régua de repetição registrada (SPEC-001,
+        // ticket #35), como nas trilhas irmãs.
+        let (ev, _) = com_repeticao(
+            eh_prazo_do_agente,
+            |tentativa| -> Result<String, ErroAgente> {
+                let mut bob = e.bob.take().ok_or_else(|| {
+                    ErroAgente::novo("C5", "ERR_CONEXAO", "bob ausente no estado")
+                })?;
+                bob.sair()?;
+                std::thread::sleep(Duration::from_millis(500));
+                let corpo = corpo_offline("guardada no ejabberd", tentativa);
+                e.alice
+                    .as_mut()
+                    .ok_or_else(|| {
+                        ErroAgente::novo("C5", "ERR_CONEXAO", "alice ausente no estado")
+                    })?
+                    .enviar_mensagem("bob@alfa.test", &corpo)?;
+                let mut bob = Agente::conectar_starttls(&e.cfg("bob", "celular", false))?;
+                bob.anunciar_presenca()?;
+                let espera = bob.esperar_mensagem("alice@alfa.test", &corpo);
+                e.bob = Some(bob);
+                espera.map(|_| {
+                    format!(
+                        "bob saiu, recebeu da fila offline ao voltar (entrega na tentativa {tentativa} de {MAX_TENTATIVAS})"
+                    )
+                })
+            },
+        )
+        .map_err(|(erro, tentativas)| erro_agente(erro_esgotado(erro, tentativas)))?;
+        Ok(ev)
+    });
+
+    r.passo("C6", Via::C2s, |e| {
+        let bob = e.bob.as_mut().unwrap();
+        let arq = bob
+            .consultar_arquivo("alice@alfa.test")
+            .map_err(erro_agente)?;
+        if arq.contagem >= 1
+            && arq
+                .resultados
+                .iter()
+                .any(|x| x.contains("rodada ejabberd um"))
+        {
+            Ok(format!(
+                "MAM responde com a conversa ({} resultados)",
+                arq.contagem
+            ))
+        } else {
+            Err(format!("MAM sem a mensagem: {arq:?}"))
+        }
+    });
+
+    r.passo("C7", Via::C2s, |e| {
+        let mut alice2 =
+            Agente::conectar_starttls(&e.cfg("alice", "tablet", false)).map_err(erro_agente)?;
+        alice2.ligar_carbons().map_err(erro_agente)?;
+        alice2
+            .anunciar_presenca_prioridade(-1)
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.enviar_mensagem("alice@alfa.test", "copia pra familia")
+            .map_err(erro_agente)?;
+        alice2
+            .esperar_carbon("copia pra familia")
+            .map_err(erro_agente)?;
+        alice2.sair().map_err(erro_agente)?;
+        Ok("cópia received no segundo recurso".to_string())
+    });
+
+    r.passo("C8", Via::C2s, |e| {
+        let mut sm = Agente::conectar_starttls(&e.cfg("alice", "sm", true)).map_err(erro_agente)?;
+        let previd = sm.previd().expect("previd").to_string();
+        let bob = e.bob.as_mut().unwrap();
+        bob.enviar_mensagem("alice@alfa.test/sm", "sobrevive a queda")
+            .map_err(erro_agente)?;
+        sm.esperar_mensagem("bob@alfa.test", "sobrevive a queda")
+            .map_err(erro_agente)?;
+        sm.confirmar_ate(1).map_err(erro_agente)?;
+        sm.derrubar_sem_adeus();
+        // O servidor precisa notar a queda pra hibernar.
+        std::thread::sleep(Duration::from_millis(600));
+        let retomada =
+            Agente::retomar(&e.cfg("alice", "sm", true), &previd, 1).map_err(erro_agente)?;
+        if retomada.stanzas_reenviadas().is_empty() {
+            Ok("retomada com h=1: nada reenviado, como confirmado".to_string())
+        } else {
+            Err(format!(
+                "reenviou o que estava confirmado: {:?}",
+                retomada.stanzas_reenviadas()
+            ))
+        }
+    });
+
+    r.passo("C2", Via::C2s, |e| {
+        let end = e.d.enderecos().map_err(|err| format!("{err:?}"))?;
+        let mut c = e.cfg("alice", "direto", false);
+        c.porta = end.c2s_direct_tls.ok_or("sem porta de TLS direto")?;
+        let mut direta = Agente::conectar_tls_direto(&c).map_err(erro_agente)?;
+        direta.sair().map_err(erro_agente)?;
+        Ok("login por Direct TLS (listener tls do ejabberd_c2s)".to_string())
+    });
+
+    if let Some(a) = r.estado.alice.as_mut() {
+        let _ = a.sair();
+    }
+    if let Some(b) = r.estado.bob.as_mut() {
+        let _ = b.sair();
+    }
+    let logs = r.estado.d.coletar_logs().unwrap_or_default();
+    let prova = r.estado.d.desmontar();
+    encerrar(
+        r,
+        "c2s:ejabberd",
+        "ejabberd 23.10-1 (pinado)".into(),
+        logs,
+        prova,
+    )
 }
 
 #[cfg(test)]

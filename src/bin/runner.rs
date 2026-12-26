@@ -9,7 +9,7 @@
 //!          [--data <AAAA-MM-DD>] [--id <id>]
 //!
 //! Trilhas: contrato:falso, c2s:prosody, s2s:federacao, s2s:federacao-le,
-//! c2s:burburinho, s2s:prosody, s2s:burburinho,
+//! c2s:burburinho, c2s:ejabberd, s2s:prosody, s2s:burburinho, s2s:ejabberd,
 //! c2s:burburinho-protoxeps, c2s:cochicho-protoxeps,
 //! c2s:burburinho-muc, c2s:cochicho×prosody,
 //! c2s:cochicho×burburinho, c2s:cochicho-via-sereno.
@@ -23,7 +23,7 @@ use std::process::ExitCode;
 
 fn uso() -> ExitCode {
     eprintln!(
-        "uso: runner [--trilha <contrato:falso|c2s:prosody|c2s:burburinho|s2s:prosody|s2s:burburinho|s2s:federacao|s2s:federacao-le|c2s:burburinho-protoxeps|c2s:cochicho-protoxeps|c2s:burburinho-muc|c2s:cochicho×prosody|c2s:cochicho×burburinho|c2s:cochicho-via-sereno>]... [--saida <dir>] [--data <AAAA-MM-DD>] [--id <id>]"
+        "uso: runner [--trilha <contrato:falso|c2s:prosody|c2s:burburinho|c2s:ejabberd|s2s:prosody|s2s:burburinho|s2s:ejabberd|s2s:federacao|s2s:federacao-le|c2s:burburinho-protoxeps|c2s:cochicho-protoxeps|c2s:burburinho-muc|c2s:cochicho×prosody|c2s:cochicho×burburinho|c2s:cochicho-via-sereno>]... [--saida <dir>] [--data <AAAA-MM-DD>] [--id <id>]"
     );
     ExitCode::from(2)
 }
@@ -76,6 +76,8 @@ fn main() -> ExitCode {
                 let trilha = match valor.as_str() {
                     "contrato:falso" => Trilha::ContratoFalso,
                     "c2s:prosody" => Trilha::C2sProsody,
+                    "c2s:ejabberd" => Trilha::C2sEjabberd,
+                    "s2s:ejabberd" => Trilha::S2sEjabberd,
                     "c2s:burburinho" => Trilha::C2sBurburinho,
                     "s2s:prosody" => Trilha::S2sProsody,
                     "s2s:burburinho" => Trilha::S2sBurburinho,

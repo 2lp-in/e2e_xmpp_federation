@@ -3,13 +3,14 @@
 //! dos drivers. Contra o Burburinho: S1 (disco pela
 //! via), S2 (EXTERNAL ida e volta), S4 (certificado
 //! estilo Let's Encrypt) e S6 (dialback). Contra o
-//! Prosody: S2 na ida, que é o que a rodada dele mede
-//! hoje.
+//! Prosody e o ejabberd: S2 na ida, que é o que a
+//! rodada deles mede hoje.
 
 use super::{Roteiro, TrilhaResultado, Via};
 use crate::agente::{Agente, ConfigConexao};
 use crate::burburinho::BurburinhoDriver;
 use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
+use crate::ejabberd::EjabberdDriver;
 use crate::peer::{CaminhoAutenticacao, ConfigPeer, Peer, Rede, VarianteCert};
 use crate::prosody::ProsodyDriver;
 use std::sync::Arc;
@@ -396,6 +397,93 @@ pub fn prosody() -> TrilhaResultado {
         r,
         "s2s:prosody",
         "Prosody 0.12.4-1build3 (pinado) × peer roteirizado".into(),
+        logs,
+        prova,
+    )
+}
+
+// ———————————————————————————————— ejabberd ————————————————————————————————
+
+struct EstadoS2sEjabberd {
+    d: EjabberdDriver,
+    rede: Arc<Rede>,
+    porta_s2s: u16,
+}
+
+pub fn ejabberd() -> TrilhaResultado {
+    let rede: Arc<Rede> = Rede::nova();
+    let mut d = EjabberdDriver::da_rede(&rede);
+    let pedido_e = pedido(true);
+    let setup = d
+        .provisionar(&pedido_e)
+        .and_then(|_| d.criar_conta("alice", SENHA));
+    let porta_s2s = setup
+        .as_ref()
+        .ok()
+        .and_then(|_| d.enderecos().ok())
+        .and_then(|e| e.s2s_starttls)
+        .unwrap_or(0);
+    let mut r = Roteiro::novo(EstadoS2sEjabberd { d, rede, porta_s2s });
+    if let Err(e) = setup {
+        r.passo("S2", Via::S2s, move |_| Err(format!("setup: {e:?}")));
+        let logs = r.estado.d.coletar_logs().unwrap_or_default();
+        let prova = r.estado.d.desmontar();
+        return encerrar(
+            r,
+            "s2s:ejabberd",
+            "ejabberd 23.10-1 (pinado) × peer roteirizado".into(),
+            logs,
+            prova,
+        );
+    }
+
+    r.passo("S2", Via::S2s, |e| {
+        let beta = Peer::subir(
+            cfg_peer("beta.test", VarianteCert::Completo, true),
+            e.rede.clone(),
+        )
+        .map_err(|err| format!("peer beta sobe: {err:?}"))?;
+        let sessao = beta
+            .conectar_em("127.0.0.1", e.porta_s2s, "alfa.test")
+            .map_err(|err| format!("conecta no ejabberd: {err:?}"))?;
+        if sessao.caminho() != CaminhoAutenticacao::Externo {
+            return Err(format!(
+                "a federação com o ejabberd devia ser EXTERNAL, foi {:?}",
+                sessao.caminho()
+            ));
+        }
+        sessao
+            .enviar_mensagem("alice@alfa.test", "federacao real no ejabberd")
+            .map_err(|err| format!("envia: {err:?}"))?;
+        let end = e.d.enderecos().map_err(|err| format!("{err:?}"))?;
+        let mut alice = Agente::conectar_starttls(&ConfigConexao {
+            host: "127.0.0.1".to_string(),
+            porta: end.c2s_starttls.expect("porta c2s"),
+            dominio: "alfa.test".to_string(),
+            usuario: "alice".to_string(),
+            senha: SENHA.to_string(),
+            recurso: "celular".to_string(),
+            ca_der: e.d.ca_der(),
+            sm: false,
+            timeout: Duration::from_secs(10),
+        })
+        .map_err(|err| format!("alice conecta: {err:?}"))?;
+        alice
+            .anunciar_presenca()
+            .map_err(|err| format!("{err:?}"))?;
+        alice
+            .esperar_mensagem("bancada@beta.test", "federacao real no ejabberd")
+            .map_err(|err| format!("alice recebe da federação: {err:?}"))?;
+        alice.sair().map_err(|err| format!("{err:?}"))?;
+        Ok("EXTERNAL na ida; mensagem do peer entregue na conta local".to_string())
+    });
+
+    let logs = r.estado.d.coletar_logs().unwrap_or_default();
+    let prova = r.estado.d.desmontar();
+    encerrar(
+        r,
+        "s2s:ejabberd",
+        "ejabberd 23.10-1 (pinado) × peer roteirizado".into(),
         logs,
         prova,
     )

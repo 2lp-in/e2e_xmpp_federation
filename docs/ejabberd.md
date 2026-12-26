@@ -50,9 +50,17 @@ molde conteinerizado do ticket #39 (ver
   - `s2s_use_starttls: required` e a CA da bancada
     como âncora de confiança s2s;
   - módulos da coreografia: `mod_roster`, `mod_disco`,
-    `mod_carbons`, `mod_mam`, `mod_offline`,
-    `mod_ping` (o stream management é núcleo do
-    ejabberd, sem módulo separado);
+    `mod_mam` (com `default: always` — sem ele o
+    23.10 não arquiva a conversa de quem não ligou a
+    preferência, e a C6 mede o arquivo do servidor),
+    `mod_offline`, `mod_ping`, `mod_carboncopy`
+    (os carbons, com o nome histórico do módulo —
+    `mod_carbons` não existe: a subida recusa com
+    "unknown ejabberd module", e sem o carboncopy o
+    iq de ligar carbons volta service-unavailable) e
+    `mod_stream_mgmt` (o stream management — sem
+    ele a feature nem é anunciada depois do bind e
+    o `<enable>` fica sem resposta);
   - log em arquivo no diretório da instância — os
     logs do driver leem dele, com o instante como a
     ordem da linha, como nos irmãos.
@@ -62,6 +70,31 @@ molde conteinerizado do ticket #39 (ver
   contêiner ausente conferido pelo runtime, portas
   livres, diretório da instância removido — e os logs
   sobrevivem em memória pro pacote de auditoria.
+
+## Fatos medidos na implementação
+
+- **Nome de nó único por instância.** O nome padrão do
+  nó Erlang (`ejabberd@localhost`) é recurso único na
+  rede host da bancada (o epmd é um só): duas
+  instâncias com o mesmo nome se recusam mutuamente
+  na subida. O driver nomeia o nó por instância
+  (`ERLANG_NODE_ARG=<instância>@localhost`), o mesmo
+  nome dos dois lados — instância e contêineres
+  irmãos do `ejabberdctl`.
+- **A janela de validade dos certificados importa.**
+  O padrão do rcgen (1975–4096) mata o `pkix` do
+  ejabberd: ele agenda o aviso de expiração com um
+  timer proporcional ao prazo (~2070 anos estouram o
+  `start_timer` do Erlang), o processo morre e
+  nenhum certificado carrega — todo listener TLS
+  vira `no_certfile`. A CA da bancada passou a emitir
+  com janela 2020–2035 (`src/peer/cert.rs`), curta o
+  bastante pro timer e folgada pra bancada; medido
+  com folha de 9 anos, o pkix sobe limpo e o
+  handshake STARTTLS fecha.
+- **Sem `pgrep` o `ejabberdctl` reclama** (ele sonda
+  o nó com pgrep): o procps mínimo (`pgrep`/`pkill`)
+  entrou no sistema base explícito da imagem.
 
 ## Capacidades declaradas
 

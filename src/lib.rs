@@ -12,6 +12,7 @@ pub mod conteiner;
 pub mod contrato;
 pub mod dns;
 pub mod driver;
+pub mod ejabberd;
 pub mod falso;
 pub mod peer;
 pub mod prosody;
