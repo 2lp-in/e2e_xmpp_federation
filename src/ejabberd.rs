@@ -607,7 +607,7 @@ fn texto_config(dir: &Path, dom: &str, portas: (u16, u16, u16, u16)) -> String {
 
 #[cfg(test)]
 mod testes {
-    use super::{FonteCa, ambiente, imagem_ejabberd, montagens, texto_config};
+    use super::{FonteCa, ambiente, ambiente_refs, imagem_ejabberd, montagens, texto_config};
     use crate::peer::cert::CaBancada;
     use std::path::{Path, PathBuf};
 
@@ -691,6 +691,20 @@ mod testes {
             PathBuf::from("e2e-ejabberd-1-0@localhost")
         );
         assert_eq!(amb.len(), 5);
+    }
+
+    #[test]
+    fn ambiente_refs_espelha_o_ambiente_sem_perder_nada() {
+        // O contêiner irmão recebe o ambiente por esta
+        // conversão: par perdido aqui é variável que o
+        // ejabberdctl não vê — e a conta não nasce.
+        let amb = ambiente(Path::new("/tmp/inst"), "e2e-ejabberd-1-0@localhost");
+        let refs = ambiente_refs(&amb);
+        assert_eq!(refs.len(), amb.len());
+        for ((k, v), (rk, rv)) in amb.iter().zip(refs.iter()) {
+            assert_eq!(k, rk);
+            assert_eq!(v.as_path(), *rv);
+        }
     }
 
     #[test]
