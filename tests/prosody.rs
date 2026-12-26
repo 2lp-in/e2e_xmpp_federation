@@ -185,6 +185,46 @@ fn presenca_com_prioridade_visivel_pra_terceira_conta() {
 }
 
 #[test]
+fn config_de_bancada_declara_run_as_root() {
+    // Regressão do ticket #21: a bancada roda como root
+    // e, sem `run_as_root = true` na config gerada, o
+    // `mod_posix` do Prosody pinado recusa root no meio
+    // da carga — a recusa pode quebrar no shutdown e a
+    // subida fica pela metade, sem daemonizar e sem
+    // pidfile. O teste lê a config da instância viva e
+    // cobra a declaração, e confere o pidfile escrito: é
+    // a forma observável da subida inteira.
+    let _trava = travar();
+    let mut d = ProsodyDriver::novo();
+    d.provisionar(&pedido()).expect("provisionar");
+
+    let prefixo = format!("e2e-prosody-{}-", std::process::id());
+    let mut configs = Vec::new();
+    for entrada in std::fs::read_dir(std::env::temp_dir()).expect("temp") {
+        let entrada = entrada.expect("entrada");
+        let nome = entrada.file_name().to_string_lossy().into_owned();
+        if nome.starts_with(&prefixo) {
+            configs.push(entrada.path().join("prosody.cfg.lua"));
+        }
+    }
+    assert_eq!(configs.len(), 1, "uma instância viva: {configs:?}");
+    let texto = std::fs::read_to_string(&configs[0]).expect("config da instância");
+    assert!(
+        texto.contains("run_as_root = true"),
+        "config de bancada sem run_as_root (ticket #21): {texto}"
+    );
+    let pidfile = configs[0].with_file_name("prosody.pid");
+    let pid = std::fs::read_to_string(&pidfile)
+        .unwrap_or_else(|e| panic!("pidfile da instância ({pidfile:?}): {e}"))
+        .trim()
+        .to_string();
+    assert!(!pid.is_empty(), "pidfile vazio");
+
+    let prova = d.desmontar().expect("desmontar");
+    assert!(prova.completa(), "prova incompleta: {prova:?}");
+}
+
+#[test]
 fn rodada_s2s_external_com_o_peer() {
     let _trava = travar();
     let t = e2e_xmpp_federation::rodada::s2s::prosody();
