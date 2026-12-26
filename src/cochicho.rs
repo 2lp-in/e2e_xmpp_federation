@@ -534,3 +534,29 @@ impl Drop for SessaoCochicho {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::comando_texto;
+
+    // O mutante que devolve Ok("") sem executar nada
+    // escapou dos testes de integração: com o cache
+    // do artefato quente, preparar_artefato não chama
+    // comando nenhum. Estes testes chamam a função
+    // direto — o stub morre aqui.
+    #[test]
+    fn comando_texto_executa_de_verdade() {
+        let saida = comando_texto("echo", &["eco-da-bancada"], None)
+            .expect("echo existe em qualquer bancada");
+        assert_eq!(saida, "eco-da-bancada");
+    }
+
+    #[test]
+    fn comando_texto_erro_nomeia_programa_e_saida() {
+        let erro = comando_texto("false", &[], None).expect_err("false sai com erro");
+        assert!(erro.contains("false"), "{erro}");
+        let erro = comando_texto("programa-que-nao-existe-na-bancada", &[], None)
+            .expect_err("programa ausente é erro, não silêncio");
+        assert!(erro.contains("programa-que-nao-existe"), "{erro}");
+    }
+}
