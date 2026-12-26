@@ -217,6 +217,48 @@ contrato passa inteira contra ele. O driver falso é
 também a ponta com que o runner é testado sem servidor
 nenhum.
 
+### Régua de repetição registrada (contenção)
+
+A bancada divide a máquina com o resto da fábrica, e
+passos com prazo fixo reprovam sob contenção sem o SUT
+dever nada (família medida nos tickets #21 e #35: a
+entrega offline do C5 e a consulta de disco da suíte de
+contrato estourando o prazo em janelas de carga alta,
+com o mesmo caminho medindo rápido em janela quieta).
+Pra esses passos vale a régua que nasceu no C1 contra a
+corrida do burburinho#65, generalizada pelo #35:
+
+- **Teto de 5 tentativas**, o mesmo do C1 e da retomada
+  do C8.
+- **Repete só a falha de prazo nomeada** — no agente,
+  `ERR_TIMEOUT_PASSO`; na consulta de disco, o erro de
+  leitura `Timeout`. Qualquer outra falha encerra o
+  passo na hora, com a evidência original.
+- **A asserção não afrouxa**: cada tentativa executa o
+  passo inteiro e cobra o mesmo fato. No C5, o corpo da
+  mensagem muda por tentativa (a primeira usa o corpo
+  canônico; as seguintes levam o sufixo da tentativa),
+  pra entrega de uma tentativa anterior não satisfazer a
+  espera da seguinte — o que passa é sempre a entrega
+  da mensagem **desta** tentativa, mandada com o Bob
+  fora e recebida na volta dele.
+- **Tentativas à mostra**: a evidência da célula
+  registra em que tentativa o passo passou; no
+  esgotamento, a falha sai com o número de tentativas e
+  o último erro — falha de verdade continua falha,
+  nunca vira passa silencioso nem some do placar.
+- O assentamento de 500 ms do C5 segue dentro de cada
+  tentativa: a sincronização pela presença
+  `unavailable` mediu pior no Burburinho (a entrega
+  passou a falhar sempre) e não substitui o prazo.
+
+Aplicações: o handshake do C1 e a retomada do C8
+(originais da régua), o passo C5 das duas trilhas c2s
+(Prosody e Burburinho, que dividem o mesmo desenho de
+prazo fixo) e a consulta de disco da suíte de contrato
+(leitura idempotente, repetida inteira a cada
+tentativa).
+
 ## A coreografia
 
 Uma coreografia numerada só, com duas metades: c2s
