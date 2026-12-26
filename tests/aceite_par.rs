@@ -45,7 +45,9 @@ fn rodada_do_par_produz_o_placar_das_duas_trilhas() {
         via.desmontagem.is_some(),
         "a trilha via Sereno não executou de verdade: {via:?}"
     );
-    for f in ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3"] {
+    for f in [
+        "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3",
+    ] {
         let c = via.celula(f).unwrap_or_else(|| panic!("sem célula {f}"));
         assert!(
             matches!(c.resultado, Resultado::AguardandoSut(_)),
