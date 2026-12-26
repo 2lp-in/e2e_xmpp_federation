@@ -65,17 +65,13 @@ pub fn argumentos_base() -> Vec<String> {
 /// sai sem sucesso ou estoura o prazo.
 pub fn executar(args: &[String], stdin: Option<&[u8]>, prazo: Duration) -> Result<String, String> {
     let mut cmd = Command::new(podman_bin());
-    cmd.args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     if stdin.is_some() {
         cmd.stdin(Stdio::piped());
     } else {
         cmd.stdin(Stdio::null());
     }
-    let mut filho = cmd
-        .spawn()
-        .map_err(|e| format!("podman {args:?}: {e}"))?;
+    let mut filho = cmd.spawn().map_err(|e| format!("podman {args:?}: {e}"))?;
 
     if let (Some(entrada), Some(mut cano)) = (stdin, filho.stdin.take()) {
         let entrada = entrada.to_vec();
@@ -135,10 +131,7 @@ pub fn executar(args: &[String], stdin: Option<&[u8]>, prazo: Duration) -> Resul
     if status.success() {
         Ok(texto.trim().to_string())
     } else {
-        Err(format!(
-            "podman {args:?} saiu {status}: {}",
-            texto.trim()
-        ))
+        Err(format!("podman {args:?} saiu {status}: {}", texto.trim()))
     }
 }
 
@@ -175,12 +168,7 @@ pub fn subir_destacado(
     ambiente: &[(&str, &Path)],
     comando: &[String],
 ) -> Result<String, String> {
-    let mut args: Vec<String> = vec![
-        "run".into(),
-        "-d".into(),
-        "--name".into(),
-        nome.into(),
-    ];
+    let mut args: Vec<String> = vec!["run".into(), "-d".into(), "--name".into(), nome.into()];
     args.extend(argumentos_base());
     args.extend(argumentos_montagens(montagens));
     for (chave, valor) in ambiente {
@@ -433,8 +421,8 @@ mod testes {
 
         let bin = podman_falso("echo motivo\nexit 3");
         unsafe { definir_podman(&bin) };
-        let erro = executar(&["ps".into()], None, Duration::from_secs(10))
-            .expect_err("exit 3 é erro");
+        let erro =
+            executar(&["ps".into()], None, Duration::from_secs(10)).expect_err("exit 3 é erro");
         assert!(erro.contains("saiu"), "{erro}");
         assert!(erro.contains("motivo"), "{erro}");
         unsafe { limpar_podman() };

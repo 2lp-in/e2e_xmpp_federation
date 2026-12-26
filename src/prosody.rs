@@ -336,8 +336,7 @@ impl Driver for ProsodyDriver {
             )));
         }
         let dominio = inst.dominio.clone();
-        registrar(&inst.dir, &inst.config, usuario, &dominio, senha)
-            .map_err(ErroDriver::Conta)?;
+        registrar(&inst.dir, &inst.config, usuario, &dominio, senha).map_err(ErroDriver::Conta)?;
         inst.contas.insert(usuario.to_string());
         Ok(())
     }
@@ -610,7 +609,13 @@ impl ProsodyDriver {
             std::process::id(),
             CONTADOR.load(Ordering::SeqCst)
         );
-        if let Err(e) = registrar(dir, &config, USUARIO_SERVICO, &pedido.dominio, &senha_servico) {
+        if let Err(e) = registrar(
+            dir,
+            &config,
+            USUARIO_SERVICO,
+            &pedido.dominio,
+            &senha_servico,
+        ) {
             crate::conteiner::parar_remover(&nome);
             return Err(ErroDriver::Provisionamento(e));
         }

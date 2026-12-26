@@ -435,7 +435,6 @@ fn sincronizar_logs(inst: &Instancia) {
     }
 }
 
-
 impl Driver for BurburinhoDriver {
     fn provisionar(&mut self, pedido: &Pedido) -> Result<(), ErroDriver> {
         if !matches!(self.estado, Estado::NaoProvisionada) {
@@ -855,12 +854,7 @@ fn rabo_logs_conteiner(nome: &str) -> String {
         None,
         Duration::from_secs(30),
     ) {
-        Ok(texto) => texto
-            .lines()
-            .rev()
-            .take(5)
-            .collect::<Vec<_>>()
-            .join(" | "),
+        Ok(texto) => texto.lines().rev().take(5).collect::<Vec<_>>().join(" | "),
         Err(e) => format!("(log indisponível: {e})"),
     }
 }
