@@ -6,7 +6,7 @@
 
 use super::{Celula, Resultado, Roteiro, TrilhaResultado, Via};
 use crate::agente::{Agente, ConfigConexao, ErroAgente};
-use crate::cochicho::{Artefato, EventoPonta, SessaoCochicho, preparar_artefato};
+use crate::cochicho::{Artefato, EventoPonta, RetomadaSm, SessaoCochicho, preparar_artefato};
 use crate::driver::{Capacidades, CenarioCertificado, Driver, LinhaLog, Pedido, ProvaDesmontagem};
 use crate::prosody::ProsodyDriver;
 use std::time::Duration;
@@ -458,9 +458,11 @@ pub fn prosody() -> TrilhaResultado {
             SENHA,
             &e.endpoint,
             &e.ca_der,
-            &previd,
-            1,
-            &jid_sm,
+            &RetomadaSm {
+                previd,
+                h: 1,
+                jid_completo: jid_sm,
+            },
         )?;
         match retomada.proximo(PRAZO)? {
             EventoPonta::Retomado { .. } => {}

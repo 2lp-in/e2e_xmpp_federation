@@ -261,6 +261,16 @@ pub fn preparar_artefato() -> Result<Artefato, String> {
     Ok(Artefato { commit, binario })
 }
 
+/// Os dados da retomada SM: o que a sessão caída
+/// deixa pra trás e a sessão nova apresenta no
+/// `<resume/>` — o id da sessão, quantas stanzas ela
+/// confirma ter recebido (h) e o JID completo dela.
+pub struct RetomadaSm {
+    pub previd: String,
+    pub h: u32,
+    pub jid_completo: String,
+}
+
 /// Um evento do fio como a ponta o devolve, já
 /// classificado: a stanza crua em XML, a nonza de SM
 /// tipada, a queda ou o prazo estourado.
@@ -361,15 +371,16 @@ impl SessaoCochicho {
         senha: &str,
         endpoint: &str,
         ca_der: &[u8],
-        previd: &str,
-        h: u32,
-        jid_completo: &str,
+        retomada: &RetomadaSm,
     ) -> Result<SessaoCochicho, String> {
         let ca = Self::gravar_ca(ca_der)?;
         let comando = format!(
-            "RETOMAR {jid} {} {endpoint} {} {previd} {h} {jid_completo}",
+            "RETOMAR {jid} {} {endpoint} {} {} {} {}",
             Base64.encode(senha),
-            ca.display()
+            ca.display(),
+            retomada.previd,
+            retomada.h,
+            retomada.jid_completo
         );
         let mut s = Self::nascer(artefato, comando)?;
         s.arquivo_ca = ca;
@@ -407,7 +418,7 @@ impl SessaoCochicho {
                     .decode(&r["STANZA ".len()..])
                     .map_err(|e| format!("stanza fora de base64: {e}"))?;
                 String::from_utf8(xml)
-                    .map(|s| EventoPonta::Stanza(s))
+                    .map(EventoPonta::Stanza)
                     .map_err(|e| format!("stanza fora de UTF-8: {e}"))
             }
             "NONZA r" => Ok(EventoPonta::PedidoAck),
