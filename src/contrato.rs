@@ -94,6 +94,9 @@ pub fn executar_suite(d: &mut dyn Driver, pedido: &Pedido) -> RelatorioSuite {
                 portas.push(e.c2s_direct_tls);
                 portas.push(e.s2s_direct_tls);
             }
+            if pedido.capacidades.websocket {
+                portas.push(e.c2s_websocket);
+            }
             let presentes = portas.iter().all(|p| p.is_some_and(|v| v != 0));
             let valores: Vec<u16> = portas.iter().flatten().copied().collect();
             let mut distintos = valores.clone();

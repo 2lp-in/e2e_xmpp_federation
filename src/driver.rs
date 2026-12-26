@@ -50,6 +50,11 @@ pub struct Enderecos {
     pub c2s_direct_tls: Option<u16>,
     pub s2s_starttls: Option<u16>,
     pub s2s_direct_tls: Option<u16>,
+    /// A porta do WebSocket c2s (RFC 7395) sobre TLS,
+    /// quando o manifesto declara a capacidade
+    /// `websocket` (ticket #12): é a via dos clientes
+    /// que só falam WebSocket, como o Cochicho.
+    pub c2s_websocket: Option<u16>,
 }
 
 /// O anúncio cru de um sistema sob teste: XML do

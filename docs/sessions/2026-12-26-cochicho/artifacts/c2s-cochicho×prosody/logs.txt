@@ -1,0 +1,42 @@
+1 Dec 26 12:42:24 startup	info	Hello and welcome to Prosody version 0.12.4
+2 Dec 26 12:42:24 startup	info	Prosody is using the epoll backend for connection handling
+3 Dec 26 12:42:24 portmanager	info	Activated service 'c2s' on [*]:34381, [::]:34381
+4 Dec 26 12:42:24 portmanager	info	Activated service 'c2s_direct_tls' on no ports
+5 Dec 26 12:42:24 portmanager	info	Activated service 'legacy_ssl' on [*]:44759, [::]:44759
+6 Dec 26 12:42:25 portmanager	error	Failed to open server port 5280 on 127.0.0.1, check that Prosody or a BOSH connection manager is not already running
+7 Dec 26 12:42:25 portmanager	error	Failed to open server port 5280 on ::1, check that Prosody or a BOSH connection manager is not already running
+8 Dec 26 12:42:25 portmanager	info	Activated service 'http' on no ports
+9 Dec 26 12:42:25 portmanager	info	Activated service 'https' on [*]:42371, [::]:42371
+10 Dec 26 12:42:25 mod_http	info	Serving 'websocket' at https://*:42371/xmpp-websocket
+11 Dec 26 12:42:25 alfa.test:http	info	Serving 'websocket' at https://alfa.test:42371/xmpp-websocket
+12 Dec 26 12:42:25 portmanager	info	Activated service 's2s' on [*]:46303, [::]:46303
+13 Dec 26 12:42:25 portmanager	info	Activated service 's2s_direct_tls' on no ports
+14 Dec 26 12:42:25 alfa.test:tls	info	Certificates loaded
+15 Dec 26 12:42:25 mod_posix	info	Prosody is about to detach from the console, disabling further console output
+16 Dec 26 12:42:25 mod_posix	info	Successfully daemonized to PID 1399749
+17 Dec 26 12:42:25 c2s5f2c5921f030	info	Client connected
+18 Dec 26 12:42:25 c2s5f2c5921f030	info	Client disconnected: connection closed
+19 Dec 26 12:42:26 mod_cron	info	Running periodic tasks
+20 Dec 26 12:42:27 c2s5f2c59249010	info	Client connected
+21 Dec 26 12:42:27 c2s5f2c59249010	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+22 Dec 26 12:42:27 c2s5f2c59249010	info	Authenticated as alice@alfa.test
+23 Dec 26 12:42:27 c2s5f2c592f3b70	info	Client connected
+24 Dec 26 12:42:27 c2s5f2c592f3b70	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+25 Dec 26 12:42:27 c2s5f2c592f3b70	info	Authenticated as bob@alfa.test
+26 Dec 26 12:42:27 c2s5f2c592f3b70	info	Client disconnected: unexpected eof while reading
+27 Dec 26 12:42:28 c2s5f2c592c1680	info	Client connected
+28 Dec 26 12:42:28 c2s5f2c592c1680	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+29 Dec 26 12:42:28 c2s5f2c592c1680	info	Authenticated as bob@alfa.test
+30 Dec 26 12:42:28 c2s5f2c592c0090	info	Client connected
+31 Dec 26 12:42:28 c2s5f2c592c0090	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+32 Dec 26 12:42:29 c2s5f2c592c0090	info	Authenticated as alice@alfa.test
+33 Dec 26 12:42:29 c2s5f2c59245520	info	Client connected
+34 Dec 26 12:42:29 c2s5f2c59245520	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+35 Dec 26 12:42:29 c2s5f2c59245520	info	Authenticated as alice@alfa.test
+36 Dec 26 12:42:29 c2s5f2c59245520	info	Client disconnected: unexpected eof while reading
+37 Dec 26 12:42:30 c2s5f2c592bf070	info	Client connected
+38 Dec 26 12:42:30 c2s5f2c592bf070	info	Stream encrypted (TLSv1.3 with TLS_AES_256_GCM_SHA384)
+39 Dec 26 12:42:30 c2s5f2c592bf070	info	Authenticated as alice@alfa.test
+40 Dec 26 12:42:34 c2s5f2c59249010	info	Client disconnected: connection closed
+41 Dec 26 12:42:34 c2s5f2c59245520	info	Client disconnected: unexpected eof while reading
+42 Dec 26 12:42:34 c2s5f2c592c0090	info	Client disconnected: connection closed

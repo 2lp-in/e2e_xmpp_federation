@@ -121,6 +121,7 @@ impl Driver for DriverFalso {
             c2s_direct_tls: direta(5223),
             s2s_starttls: Some(5269),
             s2s_direct_tls: direta(5270),
+            c2s_websocket: self.capacidades.websocket.then_some(5281),
         })
     }
 

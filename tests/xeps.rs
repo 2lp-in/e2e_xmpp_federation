@@ -2,7 +2,10 @@
 //! como cenários da matriz. A primeira leva estreia em
 //! censo — nenhuma célula nasce `passa` nem `falha`:
 //! o servidor está `sem implementação` (fonte nomeada)
-//! e o cliente `aguardando SUT` (o harness do #12).
+//! e o cliente estreou `aguardando SUT` (o harness do
+//! #12); com o harness entregue pelo #12, o censo do
+//! cliente virou `sem implementação` também — a
+//! atualização está no teste do #12 e neste.
 
 use e2e_xmpp_federation::rodada::Resultado;
 use e2e_xmpp_federation::rodada::censo::{
@@ -45,13 +48,13 @@ fn catalogo_do_servidor_tem_as_19_linhas_sem_implementacao() {
 }
 
 #[test]
-fn catalogo_do_cliente_aguarda_o_harness_do_cochicho() {
+fn catalogo_do_cliente_sem_implementacao_com_harness_entregue() {
     let linhas = catalogo_cliente();
     assert_eq!(linhas.len(), 19);
     for linha in &linhas {
         match &linha.resultado {
-            Resultado::AguardandoSut(detalhe) => {
-                assert!(detalhe.contains("#12"), "{}: sem o gate #12", linha.funcao);
+            Resultado::SemImplementacao(detalhe) => {
+                assert!(detalhe.contains("#12"), "{}: sem o marco #12", linha.funcao);
                 assert!(
                     detalhe.contains("lauda#"),
                     "{}: sem o ticket de origem: {detalhe}",
@@ -59,7 +62,7 @@ fn catalogo_do_cliente_aguarda_o_harness_do_cochicho() {
                 );
             }
             outro => panic!(
-                "{} devia aguardar SUT, veio {:?}",
+                "{} devia ser sem implementação (harness entregue pelo #12), veio {:?}",
                 linha.funcao,
                 outro.rotulo()
             ),
@@ -104,14 +107,14 @@ fn trilhas_de_censo_nao_tem_falha_e_entram_na_matriz() {
             .iter()
             .filter(|e| e.estado == "sem implementação")
             .count(),
-        19
+        38
     );
     assert_eq!(
         entradas
             .iter()
             .filter(|e| e.estado == "aguardando SUT")
             .count(),
-        19
+        0
     );
 }
 
@@ -128,7 +131,7 @@ fn nomes_das_trilhas_e_placar_da_rodada_de_censo() {
         "placar sem a linha CI1:\n{placar}"
     );
     assert!(placar.contains("sem implementação"), "{placar}");
-    assert!(placar.contains("aguardando SUT"), "{placar}");
+    assert!(!placar.contains("aguardando SUT"), "{placar}");
     // E nenhuma função canônica ausente da rodada
     // entra na tabela.
     assert!(!placar.contains("| C1 |"), "{placar}");

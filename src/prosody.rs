@@ -524,6 +524,7 @@ impl Driver for ProsodyDriver {
             inst.enderecos.c2s_direct_tls,
             inst.enderecos.s2s_starttls,
             inst.enderecos.s2s_direct_tls,
+            inst.enderecos.c2s_websocket,
         ];
         let portas_livres = portas
             .iter()
@@ -571,12 +572,22 @@ impl ProsodyDriver {
             })
             .map_err(|e| ErroDriver::Provisionamento(format!("certificados: {e}")))?;
 
+        // Com a capacidade `websocket` declarada, uma
+        // quarta porta sobe: a do WebSocket c2s sobre
+        // TLS (ticket #12) — a via dos clientes que só
+        // falam WebSocket, como o Cochicho.
+        let quer_ws = pedido.capacidades.websocket;
         let mut portas = HashSet::new();
-        while portas.len() < 3 {
+        while portas.len() < if quer_ws { 4 } else { 3 } {
             portas.insert(porta_livre()?);
         }
         let mut it = portas.into_iter();
         let (p_c2s, p_direta, p_s2s) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
+        let p_ws = if quer_ws {
+            Some(it.next().unwrap())
+        } else {
+            None
+        };
 
         // No modo DNS da federação (#11), a instância
         // se anuncia na tabela da rodada: só o
@@ -646,6 +657,25 @@ impl ProsodyDriver {
             );
         }
 
+        // A seção WebSocket: o `mod_websocket` monta
+        // sobre o servidor http do Prosody; a via
+        // segura é a porta https com o certificado da
+        // própria instância, e o caminho é o da RFC
+        // 7395 (`/xmpp-websocket`).
+        let secao_ws = match p_ws {
+            Some(p) => format!(
+                "https_ports = {{ {p} }}\nhttps_ssl = {{ key = \"{}\", certificate = \"{}\" }}\n",
+                key_path.display(),
+                cert_path.display()
+            ),
+            None => String::new(),
+        };
+        let modulos_ws = if p_ws.is_some() {
+            ", \"websocket\""
+        } else {
+            ""
+        };
+
         let dir_s = dir.display();
         let config = dir.join("prosody.cfg.lua");
         // `run_as_root = true`: a bancada roda como root
@@ -666,8 +696,9 @@ impl ProsodyDriver {
              legacy_ssl_ssl = {{ key = \"{key}\", certificate = \"{cert}\" }}\n\
              s2s_ports = {{ {p_s2s} }}\n\
              ssl = {{ cafile = \"{ca}\" }}\n\
+             {ws}\
              {unbound}\
-             modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\" }}\n\
+             modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\"{modulos_ws} }}\n\
              s2s_require_encryption = true\n\
              s2s_secure_auth = true\n\
              VirtualHost \"{dom}\"\n\
@@ -680,6 +711,8 @@ impl ProsodyDriver {
             ca = ca_path.display(),
             dom = pedido.dominio,
             unbound = secao_unbound,
+            ws = secao_ws,
+            modulos_ws = modulos_ws,
         );
         fs::write(&config, texto)
             .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;
@@ -689,9 +722,15 @@ impl ProsodyDriver {
         ctl(&config, &["start"]).map_err(ErroDriver::Provisionamento)?;
 
         // As portas provam a subida; o s2s em TLS direto não
-        // existe no 0.12, então só três são cobradas aqui.
+        // existe no 0.12, então só três são cobradas aqui —
+        // mais a do WebSocket, quando a capacidade foi
+        // declarada.
         let limite = Instant::now() + Duration::from_secs(15);
-        for p in [p_c2s, p_direta, p_s2s] {
+        let mut esperadas = vec![p_c2s, p_direta, p_s2s];
+        if let Some(p) = p_ws {
+            esperadas.push(p);
+        }
+        for p in esperadas {
             loop {
                 if TcpStream::connect(("127.0.0.1", p)).is_ok() {
                     break;
@@ -732,6 +771,7 @@ impl ProsodyDriver {
                 c2s_direct_tls: Some(p_direta),
                 s2s_starttls: Some(p_s2s),
                 s2s_direct_tls: None,
+                c2s_websocket: p_ws,
             },
             senha_servico,
             contas,

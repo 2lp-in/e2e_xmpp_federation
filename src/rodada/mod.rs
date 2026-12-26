@@ -7,6 +7,7 @@
 
 pub mod c2s;
 pub mod censo;
+pub mod cochicho;
 pub mod contrato;
 pub mod federacao;
 pub mod matriz;
@@ -232,6 +233,16 @@ pub enum Trilha {
     /// contra o Burburinho descartável, MUC4–MUC8
     /// aguardando o degrau 4.
     MucBurburinho,
+    /// A trilha do Cochicho contra o Prosody
+    /// descartável (ticket #12): a coreografia pelo
+    /// transporte do próprio cliente, estágio R.
+    CochichoProsody,
+    /// Cochicho × Burburinho (ticket #12): sem
+    /// transporte comum — estreia declarada.
+    CochichoBurburinho,
+    /// Cochicho via Sereno (ticket #12): as células
+    /// aguardam o harness do bouncer (#13).
+    CochichoViaSereno,
 }
 
 impl Trilha {
@@ -248,6 +259,9 @@ impl Trilha {
             Trilha::CensoBurburinho => "c2s:burburinho-protoxeps".to_string(),
             Trilha::CensoCochicho => "c2s:cochicho-protoxeps".to_string(),
             Trilha::MucBurburinho => "c2s:burburinho-muc".to_string(),
+            Trilha::CochichoProsody => "c2s:cochicho×prosody".to_string(),
+            Trilha::CochichoBurburinho => "c2s:cochicho×burburinho".to_string(),
+            Trilha::CochichoViaSereno => "c2s:cochicho-via-sereno".to_string(),
         }
     }
 }
@@ -362,6 +376,9 @@ pub fn executar_rodada(trilhas: Vec<Trilha>) -> Rodada {
             Trilha::CensoBurburinho => censo::censo_burburinho(),
             Trilha::CensoCochicho => censo::censo_cochicho(),
             Trilha::MucBurburinho => muc::burburinho_muc(),
+            Trilha::CochichoProsody => cochicho::prosody(),
+            Trilha::CochichoBurburinho => cochicho::burburinho(),
+            Trilha::CochichoViaSereno => cochicho::via_sereno(),
         };
         if let Some(funcao) = resultado.primeira_falha() {
             parada = Some((resultado.nome.clone(), funcao));
