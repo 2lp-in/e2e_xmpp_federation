@@ -10,8 +10,19 @@ use e2e_xmpp_federation::rodada::matriz::consolidar_matriz;
 use e2e_xmpp_federation::rodada::{Trilha, escrever_pacote, executar_rodada};
 use std::path::PathBuf;
 
+/// As rodadas desta suíte dividem o ambiente do
+/// processo (a sobreposição de commit do driver) e o
+/// cache do artefato: uma trava por suíte, pra elas
+/// nunca correrem em paralelo no mesmo binário.
+static TRAVA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn trava() -> std::sync::MutexGuard<'static, ()> {
+    TRAVA.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn trilha_muc_mede_o_entregue_e_aguarda_o_resto() {
+    let _trava = trava();
     let rodada = executar_rodada(vec![Trilha::MucBurburinho]);
     assert_eq!(rodada.codigo_saida(), 0, "{rodada:?}");
     let t = &rodada.trilhas[0];
@@ -21,7 +32,7 @@ fn trilha_muc_mede_o_entregue_e_aguarda_o_resto() {
         let c = t.celula(f).unwrap_or_else(|| panic!("sem célula {f}"));
         assert!(
             matches!(c.resultado, Resultado::Passa),
-            "{f} devia passar (degrau entregue), veio {} — {}",
+            "{f} devia passar (degrau entregue), veio {} — {:?}",
             c.resultado.rotulo(),
             c.resultado.detalhe()
         );
@@ -48,6 +59,7 @@ fn trilha_muc_mede_o_entregue_e_aguarda_o_resto() {
 
 #[test]
 fn rodada_muc_entra_na_matriz_consolidada() {
+    let _trava = trava();
     let raiz = dir_temporaria();
     let sessoes = raiz.join("sessions");
     std::fs::create_dir_all(&sessoes).expect("sessions");
@@ -60,8 +72,8 @@ fn rodada_muc_entra_na_matriz_consolidada() {
         "runner --trilha c2s:burburinho-muc",
     )
     .expect("pacote muc");
-    let entradas = consolidar_matriz(&sessoes, &raiz.join("matriz-consolidada.md"))
-        .expect("consolida");
+    let entradas =
+        consolidar_matriz(&sessoes, &raiz.join("matriz-consolidada.md")).expect("consolida");
     assert_eq!(entradas.len(), 8);
     assert_eq!(entradas.iter().filter(|e| e.estado == "passa").count(), 3);
     assert_eq!(

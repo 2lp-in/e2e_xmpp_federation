@@ -24,6 +24,16 @@ A trilha é `c2s:burburinho-muc`. O serviço de salas
 do SUT é `conference.<domínio>` — endereço que o
 próprio burburinho#72 fixou.
 
+A versão do SUT desta trilha é o commit do degrau 4
+(`c2f3d02…`, a main do Burburinho com #72–#74
+mergeados), aplicado pela sobreposição que o driver
+já oferece (`E2E_BURBURINHO_COMMIT`) só durante o
+provisionamento da trilha. O pino global do driver é
+anterior ao degrau — nele as salas nem existem — e
+segue valendo pras outras trilhas: cada trilha mede
+a versão que o seu placar declara, e a régua antiga
+não muda em silêncio.
+
 ## O estado de estreia, conferido na fonte
 
 Em 2026-12-26: burburinho#72, #73 e #74 **fechados e

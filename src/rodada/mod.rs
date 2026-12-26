@@ -10,6 +10,7 @@ pub mod censo;
 pub mod contrato;
 pub mod federacao;
 pub mod matriz;
+pub mod muc;
 pub mod s2s;
 
 use crate::driver::{Driver, LinhaLog, Pedido};
@@ -227,6 +228,10 @@ pub enum Trilha {
     /// as linhas em `aguardando SUT`, à espera do
     /// harness do Cochicho (#12).
     CensoCochicho,
+    /// A trilha MUC (ticket #27): MUC1–MUC3 medidos
+    /// contra o Burburinho descartável, MUC4–MUC8
+    /// aguardando o degrau 4.
+    MucBurburinho,
 }
 
 impl Trilha {
@@ -242,6 +247,7 @@ impl Trilha {
             Trilha::FederacaoLe => "s2s:federacao-le".to_string(),
             Trilha::CensoBurburinho => "c2s:burburinho-protoxeps".to_string(),
             Trilha::CensoCochicho => "c2s:cochicho-protoxeps".to_string(),
+            Trilha::MucBurburinho => "c2s:burburinho-muc".to_string(),
         }
     }
 }
@@ -355,6 +361,7 @@ pub fn executar_rodada(trilhas: Vec<Trilha>) -> Rodada {
             Trilha::FederacaoLe => federacao::le(),
             Trilha::CensoBurburinho => censo::censo_burburinho(),
             Trilha::CensoCochicho => censo::censo_cochicho(),
+            Trilha::MucBurburinho => muc::burburinho_muc(),
         };
         if let Some(funcao) = resultado.primeira_falha() {
             parada = Some((resultado.nome.clone(), funcao));
