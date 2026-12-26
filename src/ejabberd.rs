@@ -499,12 +499,15 @@ impl EjabberdDriver {
         .map_err(ErroDriver::Provisionamento)?;
 
         // As portas provam a subida. O ejabberd é um
-        // runtime Erlang inteiro subindo: medido no
-        // spike do ticket, ~30 s até os listeners
-        // aceitarem nesta VM carregada — o prazo é
-        // folgado de propósito, e o rabo do log entra
-        // na evidência se ele estourar.
-        let limite = Instant::now() + Duration::from_secs(90);
+        // runtime Erlang inteiro subindo: o spike do
+        // ticket mediu ~30 s até os listeners aceitarem,
+        // mas a validação mediu 86,9 s de partida
+        // interna (log da instância) e 110 s de
+        // provisionamento total sob a contenção real
+        // desta VM compartilhada — o prazo cobre a
+        // medição com folga, e o rabo do log entra na
+        // evidência se ele estourar.
+        let limite = Instant::now() + Duration::from_secs(300);
         for p in [p_c2s, p_direta, p_s2s, p_s2s_direta] {
             loop {
                 if TcpStream::connect(("127.0.0.1", p)).is_ok() {

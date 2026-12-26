@@ -465,7 +465,13 @@ pub fn ejabberd() -> TrilhaResultado {
             recurso: "celular".to_string(),
             ca_der: e.d.ca_der(),
             sm: false,
-            timeout: Duration::from_secs(10),
+            // 30 s, não os 10 s das cópias leves: a
+            // entrega s2s→c2s do BEAM sob a contenção
+            // medida na validação do ticket #7 passou
+            // dos 10 s (passo C4 em ERR_TIMEOUT_PASSO
+            // com a coreografia inteira até o envio
+            // verde).
+            timeout: Duration::from_secs(30),
         })
         .map_err(|err| format!("alice conecta: {err:?}"))?;
         alice
