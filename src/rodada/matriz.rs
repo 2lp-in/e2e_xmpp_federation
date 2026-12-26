@@ -246,16 +246,19 @@ pub fn consolidar_matriz(sessoes: &Path, saida: &Path) -> std::io::Result<Vec<En
     }
     pacotes.sort_by_key(|p| p.file_name().map(|n| n.to_os_string()));
 
-    // O BTreeSet torna a importação idempotente até
-    // para pacotes repetidos ou células duplicadas por
-    // acidente dentro do mesmo placar.
-    let mut unicas = BTreeSet::new();
+    // A deduplicação torna a importação idempotente
+    // até para células repetidas por acidente dentro
+    // do mesmo placar, sem trocar a ordem em que os
+    // pacotes e os blocos foram publicados.
+    let mut vistas = BTreeSet::new();
+    let mut entradas = Vec::new();
     for pacote in &pacotes {
         for entrada in ler_pacote(pacote)? {
-            unicas.insert(entrada);
+            if vistas.insert(entrada.clone()) {
+                entradas.push(entrada);
+            }
         }
     }
-    let entradas: Vec<EntradaMatriz> = unicas.into_iter().collect();
     if let Some(pai) = saida.parent() {
         std::fs::create_dir_all(pai)?;
     }
