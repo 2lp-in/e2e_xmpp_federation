@@ -176,15 +176,28 @@ não: o placar imprime as duas, nomeadas.
   isso. A guarda confere que é o **único** item
   reprovado e que a evidência tem a forma exata da
   divergência (resposta com identidade, sem o domínio).
-- **burburinho#68 — C7-chegada.** No caminho de JID
-  bare, o Burburinho entrega o original a **todas** as
-  sessões ao vivo, inclusive a de prioridade −1, e não
-  gera a cópia `received` — desenho documentado em
-  `docs/carbons.md` dele, divergindo da RFC 6121
-  §8.5.2.1.1 e da coreografia C7 da SPEC-001 (a cópia
-  `sent` funciona). A guarda afirma as duas pontas: o
-  tablet recebe o original e **não** recebe o
-  `received`.
+- **burburinho#68 — C7-chegada (corrigido na origem
+  em 2026-12-26).** No caminho de JID bare, o
+  Burburinho entregava o original a **todas** as
+  sessões ao vivo, inclusive a de prioridade −1, e
+  não gerava a cópia `received` — divergência da RFC
+  6121 §8.5.2.1.1 e da coreografia C7 da SPEC-001 (a
+  cópia `sent` sempre funcionou). A correção pousou
+  no repo dele (PR #87, merge `3d34b61`), com a
+  sucessão da régua escrita no `docs/carbons.md`
+  dele. Desde o ticket #37 deste instrumento, a
+  guarda do C7 **mede a forma que chegar**: original
+  no recurso principal + `received` no de prioridade
+  −1 é `passa`; a forma antiga, se reaparecer, volta
+  a ser nomeada como divergência `burburinho#68` —
+  a célula muda pela medição, não por decreto, e o
+  histórico da matriz guarda a divergência original.
+  **Remedido em 2026-12-26** (pacote
+  `docs/sessions/2026-12-26-remedicao-c7/`, SUT no
+  commit `3d34b61`): a forma corrigida medida —
+  original no recurso principal, `received` no
+  tablet, `sent` ok — e a célula virou `passa` na
+  visão atual da matriz.
 
 ## As rodadas do aceite (tests/burburinho.rs)
 
@@ -211,6 +224,9 @@ deste ticket; defeito da bancada se corrige aqui.
 
 Suíte completa verde (67/67): contrato com a guarda
 do #67, rodada c2s C1–C8 com a guarda do #68 no
+C7-chegada (a guarda virou medição de forma no #37,
+com a célula remedida pra `passa` contra a main
+pós-correção — ver a entrada do #68 acima),
 C7-chegada e o placar de tentativas do C1 à mostra
 (a corrida do #65 apareceu uma vez nesta execução:
 alice com 2 tentativas), rodada s2s nos três

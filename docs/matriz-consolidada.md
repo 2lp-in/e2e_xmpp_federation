@@ -4,14 +4,13 @@ Visão viva do instrumento, gerada pelo runner a partir dos pacotes publicados e
 
 ## Contagem
 
-- Pacotes lidos: 4
+- Pacotes lidos: 5
 - Trilhas: 8
 - Funções: 47
 - Células na visão atual: 74
-- Entradas no histórico: 82
+- Entradas no histórico: 83
 - Visão atual — aguardando SUT: 24
-- Visão atual — divergência nomeada (burburinho#68): 1
-- Visão atual — passa: 30
+- Visão atual — passa: 31
 - Visão atual — sem implementação: 19
 
 ## Visão atual
@@ -32,7 +31,7 @@ Visão viva do instrumento, gerada pelo runner a partir dos pacotes publicados e
 | C4 | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | — | — | — | — | — |
 | C5 | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | — | — | — | — | — |
 | C6 | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | — | — | — | — | — |
-| C7 | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | divergência nomeada (burburinho#68) · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | — | — | — | — | — |
+| C7 | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | passa · 2026-12-26 · [pacote](sessions/2026-12-26-remedicao-c7/placar.md) | — | — | — | — | — |
 | C8 | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | — | — | — | — | — |
 | S1 | — | — | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | — | — | — | — |
 | S2 | — | — | — | passa · 2026-12-25 · [pacote](sessions/2026-12-25-inaugural/placar.md) | — | — | — | — |
@@ -152,3 +151,4 @@ Visão viva do instrumento, gerada pelo runner a partir dos pacotes publicados e
 | 2026-12-26 | [2026-12-26-muc-burburinho](sessions/2026-12-26-muc-burburinho/placar.md) | MUC6 | c2s:burburinho-muc | Burburinho (commit c2f3d0232e99f8065e65234070aaddaf0655a98a) | c2s | aguardando SUT | aguarda burburinho#77 (convites) fechar no Burburinho; a medição nasce em ticket próprio quando o degrau pousar |
 | 2026-12-26 | [2026-12-26-muc-burburinho](sessions/2026-12-26-muc-burburinho/placar.md) | MUC7 | c2s:burburinho-muc | Burburinho (commit c2f3d0232e99f8065e65234070aaddaf0655a98a) | c2s | aguardando SUT | aguarda burburinho#78 (MAM de sala) fechar no Burburinho; a medição nasce em ticket próprio quando o degrau pousar |
 | 2026-12-26 | [2026-12-26-muc-burburinho](sessions/2026-12-26-muc-burburinho/placar.md) | MUC8 | c2s:burburinho-muc | Burburinho (commit c2f3d0232e99f8065e65234070aaddaf0655a98a) | c2s | aguardando SUT | aguarda burburinho#79 (identidade estável) fechar no Burburinho; a medição nasce em ticket próprio quando o degrau pousar |
+| 2026-12-26 | [2026-12-26-remedicao-c7](sessions/2026-12-26-remedicao-c7/placar.md) | C7 | c2s:burburinho | Burburinho (commit 3d34b617e56784d068904f954b52b21a51d2941c) | c2s | passa | original no recurso principal, cópia received no tablet de prioridade −1, cópia sent ok |
