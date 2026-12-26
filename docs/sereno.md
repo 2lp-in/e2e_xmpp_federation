@@ -75,6 +75,14 @@ estreia honesta é:
   há o que medir — e nada entra no placar como
   passe.
 
+Registro do ciclo: a spec da API (sereno#14) diz
+"pronta pra virar tickets de implementação", mas,
+na data desta medição, o repo do Sereno ainda não
+tem ticket da implementação da API em si — os
+gates abertos são o store (sereno#8) e o transporte
+(sereno#9). A coreografia completa via API depende
+desse terceiro ticket nascer lá.
+
 Quando o Sereno ganhar transporte e store, a mesma
 trilha mede a coreografia de verdade, pelo
 adaptador que a spec do Cochicho desenha
