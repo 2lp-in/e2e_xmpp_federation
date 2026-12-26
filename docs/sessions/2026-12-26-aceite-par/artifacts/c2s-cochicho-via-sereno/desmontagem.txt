@@ -1,0 +1,1 @@
+sereno: ProvaSonda { processo_ausente: true, diretorio_removido: true }; prosody: ProvaDesmontagem { processo_ausente: true, portas_livres: true, diretorio_removido: true }
