@@ -357,6 +357,11 @@ Toda rodada — verde ou vermelha — gera um pacote em
 Rodada sem pacote não aconteceu. O placar é a régua
 das rodadas seguintes e das migrações pós-entrega.
 
+O modelo de trilhas e a matriz consolidada que resume
+esses pacotes sem reescrevê-los estão no
+[ADENDO-001](ADENDO-001-trilhas-e-matriz.md), parte
+permanente desta spec a partir do ticket #22.
+
 ## Ordem de execução
 
 A ordem dos tickets deste instrumento é a registrada
