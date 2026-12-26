@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Remedição da célula C7 (ticket #37): a guarda do
+  passo C7 passou a medir a forma da entrega
+  (`esperar_entrega_bare` no agente) em vez de travar
+  a forma divergente do burburinho#68; contra a main
+  do Burburinho pós-correção (3d34b61), a célula vira
+  `passa` no pacote `2026-12-26-remedicao-c7`, com a
+  divergência inaugural preservada no histórico da
+  matriz. A sincronização do passo ganhou a barreira
+  de iq na sessão do tablet (corrida medida).
 - Trilha MUC na matriz (ticket #27): a trilha
   `c2s:burburinho-muc` mede MUC1 (descoberta), MUC2
   (entrar/sair/presença) e MUC3 (persistência e
