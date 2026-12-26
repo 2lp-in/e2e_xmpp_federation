@@ -114,7 +114,10 @@ fn consolidacao_preserva_historico_e_atualiza_so_a_visao() {
     // sem duplicar o histórico.
     let entradas2 = consolidar_matriz(&base, &saida).expect("reconsolida");
     assert_eq!(entradas2.len(), entradas.len());
-    assert_eq!(std::fs::read_to_string(&saida).expect("relê matriz"), matriz);
+    assert_eq!(
+        std::fs::read_to_string(&saida).expect("relê matriz"),
+        matriz
+    );
 }
 
 #[test]
