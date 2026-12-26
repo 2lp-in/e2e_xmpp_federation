@@ -97,3 +97,17 @@ dessa medição, não um substituto dela.
 - A rodada do par (Cochicho × Sereno × Prosody e o
   registro da proibição de bancada ao vivo) é o
   ticket #14.
+
+## Bancada ao vivo: proibida como rotina
+
+Registro expresso do ticket #14 (a rodada de
+aceite do par Sereno/Cochicho,
+`docs/aceite-sereno-cochicho.md`): **teste ao vivo
+contra o servidor real — o Prosody de produção — é
+proibido como bancada de rotina do Sereno e do
+Cochicho.** Servidor real não é ambiente de teste:
+toda medição dos dois sistemas sob teste roda
+contra servidores descartáveis deste instrumento,
+como em todo o resto da bancada. Exceção só com
+aval nomeado da Lumen, caso a caso, e fora deste
+instrumento.

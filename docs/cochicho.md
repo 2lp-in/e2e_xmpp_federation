@@ -162,6 +162,11 @@ desta trilha:
   implementação do bouncer (sereno#8, sereno#9).
   A rodada do par é o ticket #14.
 
+O registro da proibição de bancada de rotina ao
+vivo (que vale pros dois SUTs) mora em
+`docs/sereno.md`; a rodada de aceite do par está
+em `docs/aceite-sereno-cochicho.md`.
+
 ### `c2s:cochicho-protoxeps` — o censo muda de estado
 
 O censo do cliente (ticket #24) marcava as 19
