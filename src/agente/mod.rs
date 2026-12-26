@@ -723,6 +723,138 @@ impl Agente {
         Ok((respostas[0].clone(), respostas[1].clone()))
     }
 
+    /// A descoberta de um serviço qualquer (o de salas,
+    /// na trilha MUC): `disco#info` e `disco#items`
+    /// endereçados ao JID do serviço, devolvendo os dois
+    /// XML crus pra quem chamou conferir o anúncio.
+    pub fn consultar_disco_servico(&mut self, alvo: &str) -> Result<(String, String), ErroAgente> {
+        let mut respostas = Vec::new();
+        for ns in [
+            "http://jabber.org/protocol/disco#info",
+            "http://jabber.org/protocol/disco#items",
+        ] {
+            let id = self.proximo_id("disco");
+            self.enviar_bruto(
+                &format!("<iq type='get' id='{id}' to='{alvo}'><query xmlns='{ns}'/></iq>"),
+                "MUC1",
+            )?;
+            let el = self.esperar_elemento("MUC1", |el| {
+                el.contains("<iq") && atributo(el, "id").as_deref() == Some(id.as_str())
+            })?;
+            if atributo(&el, "type").as_deref() == Some("error") {
+                return Err(ErroAgente::novo(
+                    "MUC1",
+                    "ERR_ASSERCAO",
+                    format!("disco de {alvo} ({ns}) recusado: {el}"),
+                ));
+            }
+            respostas.push(el);
+        }
+        Ok((respostas[0].clone(), respostas[1].clone()))
+    }
+
+    /// Entra numa sala (XEP-0045): presença pro JID de
+    /// ocupante com o elemento `muc`, e espera a
+    /// autopresença que o serviço devolve — a prova de
+    /// que a entrada valeu.
+    pub fn entrar_sala(&mut self, sala: &str, apelido: &str) -> Result<String, ErroAgente> {
+        let ocupante = format!("{sala}/{apelido}");
+        self.enviar_bruto(
+            &format!(
+                "<presence to='{ocupante}'><x xmlns='http://jabber.org/protocol/muc'/></presence>"
+            ),
+            "MUC2",
+        )?;
+        self.esperar_elemento("MUC2", |el| {
+            el.contains("<presence")
+                && atributo(el, "from").as_deref() == Some(ocupante.as_str())
+                && atributo(el, "type").is_none()
+                && el.contains("http://jabber.org/protocol/muc#user")
+        })
+    }
+
+    /// Espera a presença de um ocupante da sala (a
+    /// entrada de alguém, ou a saída com
+    /// `tipo = Some("unavailable")`).
+    pub fn esperar_ocupante(
+        &mut self,
+        sala: &str,
+        apelido: &str,
+        tipo: Option<&str>,
+    ) -> Result<String, ErroAgente> {
+        let ocupante = format!("{sala}/{apelido}");
+        self.esperar_elemento("MUC2", |el| {
+            el.contains("<presence")
+                && atributo(el, "from").as_deref() == Some(ocupante.as_str())
+                && match tipo {
+                    None => atributo(el, "type").is_none(),
+                    Some(t) => atributo(el, "type").as_deref() == Some(t),
+                }
+        })
+    }
+
+    /// Sai da sala: presença unavailable pro próprio
+    /// JID de ocupante, e espera o eco da saída.
+    pub fn sair_sala(&mut self, sala: &str, apelido: &str) -> Result<String, ErroAgente> {
+        let ocupante = format!("{sala}/{apelido}");
+        self.enviar_bruto(
+            &format!("<presence to='{ocupante}' type='unavailable'/>"),
+            "MUC2",
+        )?;
+        self.esperar_elemento("MUC2", |el| {
+            el.contains("<presence")
+                && atributo(el, "from").as_deref() == Some(ocupante.as_str())
+                && atributo(el, "type").as_deref() == Some("unavailable")
+        })
+    }
+
+    /// Pede o formulário de configuração do dono
+    /// (`muc#owner`) e devolve o XML da resposta.
+    pub fn pedir_configuracao(&mut self, sala: &str) -> Result<String, ErroAgente> {
+        let id = self.proximo_id("cfg");
+        self.enviar_bruto(
+            &format!(
+                "<iq type='get' id='{id}' to='{sala}'><query xmlns='http://jabber.org/protocol/muc#owner'/></iq>"
+            ),
+            "MUC3",
+        )?;
+        let el = self.esperar_elemento("MUC3", |el| {
+            el.contains("<iq") && atributo(el, "id").as_deref() == Some(id.as_str())
+        })?;
+        if atributo(&el, "type").as_deref() == Some("error") {
+            return Err(ErroAgente::novo(
+                "MUC3",
+                "ERR_ASSERCAO",
+                format!("formulário do dono recusado em {sala}: {el}"),
+            ));
+        }
+        Ok(el)
+    }
+
+    /// Submete o formulário do dono marcando a sala
+    /// como persistente (`muc#roomconfig_persistentroom`)
+    /// e espera o resultado.
+    pub fn tornar_persistente(&mut self, sala: &str) -> Result<String, ErroAgente> {
+        let id = self.proximo_id("cfg");
+        self.enviar_bruto(
+            &format!(
+                "<iq type='set' id='{id}' to='{sala}'><query xmlns='http://jabber.org/protocol/muc#owner'><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/muc#roomconfig</value></field><field var='muc#roomconfig_persistentroom'><value>1</value></field></x></query></iq>"
+            ),
+            "MUC3",
+        )?;
+        let el = self.esperar_elemento("MUC3", |el| {
+            el.contains("<iq") && atributo(el, "id").as_deref() == Some(id.as_str())
+        })?;
+        if atributo(&el, "type").as_deref() == Some("error") {
+            return Err(ErroAgente::novo(
+                "MUC3",
+                "ERR_ASSERCAO",
+                format!("configuração recusada em {sala}: {el}"),
+            ));
+        }
+        Ok(el)
+    }
+
     /// Confirma ao servidor as primeiras `h` stanzas que a
     /// cliente RECEBEU dele (XEP-0198): é a confirmação que
     /// a retomada cobra. Confirmar além do recebido é
