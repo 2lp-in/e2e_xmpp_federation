@@ -1,0 +1,6 @@
+1 burburinho ouvindo: 0.0.0.0:41717 (STARTTLS) e 0.0.0.0:46443 (Direct TLS); s2s em 0.0.0.0:45677 (STARTTLS) e 0.0.0.0:34065 (Direct TLS)
+2 conexão encerrada: ERR_TLS: handshake: unexpected end of file
+3 conexão s2s encerrada: ERR_TLS: handshake: unexpected end of file
+4 sessão s2s - → -: Dropped conexão fechada no meio da negociação
+5 sessão -: Dropped conexão fechada no meio da negociação
+6 sessão encerrada: ERR_TLS: handshake: Resource temporarily unavailable (os error 11)
