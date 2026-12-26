@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Adendo de trilhas e matriz consolidada (ticket #22):
+  o ADENDO-001 à SPEC-001 define a chave completa de
+  uma trilha, os estados fechados de uma célula —
+  incluindo `sem implementação` e `aguardando SUT`, sem
+  transformar ausência em falha — e a consolidação em
+  visão atual e histórico, sem reescrever placares ou
+  pacotes antigos. O adendo também fixa as regras das
+  linhas de XEP/ProtoXEP e os códigos `MUC1`–`MUC8`
+  da família de salas.
 - Rodada inaugural (ticket #11): as trilhas
   `s2s:federacao` e `s2s:federacao-le` põem Prosody e
   Burburinho pra federar entre si como sistemas sob
