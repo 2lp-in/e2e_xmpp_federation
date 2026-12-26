@@ -6,6 +6,7 @@
 //! (2026-12-25).
 
 pub mod c2s;
+pub mod censo;
 pub mod contrato;
 pub mod federacao;
 pub mod matriz;
@@ -218,6 +219,14 @@ pub enum Trilha {
     /// A federação SUT×SUT com certificados estilo
     /// Let's Encrypt: o S4 do #11.
     FederacaoLe,
+    /// O censo de ProtoXEPs do servidor (ticket #24):
+    /// as linhas da primeira leva em `sem
+    /// implementação`, sem execução no fio.
+    CensoBurburinho,
+    /// O censo de ProtoXEPs do cliente (ticket #24):
+    /// as linhas em `aguardando SUT`, à espera do
+    /// harness do Cochicho (#12).
+    CensoCochicho,
 }
 
 impl Trilha {
@@ -231,6 +240,8 @@ impl Trilha {
             Trilha::S2sBurburinho => "s2s:burburinho".to_string(),
             Trilha::Federacao => "s2s:federacao".to_string(),
             Trilha::FederacaoLe => "s2s:federacao-le".to_string(),
+            Trilha::CensoBurburinho => "c2s:burburinho-protoxeps".to_string(),
+            Trilha::CensoCochicho => "c2s:cochicho-protoxeps".to_string(),
         }
     }
 }
@@ -342,6 +353,8 @@ pub fn executar_rodada(trilhas: Vec<Trilha>) -> Rodada {
             Trilha::S2sBurburinho => s2s::burburinho(),
             Trilha::Federacao => federacao::completa(),
             Trilha::FederacaoLe => federacao::le(),
+            Trilha::CensoBurburinho => censo::censo_burburinho(),
+            Trilha::CensoCochicho => censo::censo_cochicho(),
         };
         if let Some(funcao) = resultado.primeira_falha() {
             parada = Some((resultado.nome.clone(), funcao));
@@ -398,7 +411,21 @@ pub fn placar_matriz(rodada: &Rodada) -> String {
         s.push_str("---|");
     }
     s.push('\n');
-    for funcao in ORDEM_FUNCOES {
+    // As linhas da matriz: as canônicas presentes e,
+    // depois delas, as funções de outras famílias que
+    // a rodada mediu ou censou (XEP, MUC e futuras),
+    // na mesma ordem da consolidação.
+    let mut funcoes: Vec<&str> = ORDEM_FUNCOES.to_vec();
+    let mut extras: Vec<&str> = rodada
+        .trilhas
+        .iter()
+        .flat_map(|t| t.celulas.iter().map(|c| c.funcao))
+        .filter(|f| !ORDEM_FUNCOES.contains(f))
+        .collect();
+    extras.sort_by_key(|f| matriz::ordem_funcao(f));
+    extras.dedup();
+    funcoes.extend(extras);
+    for funcao in funcoes {
         let presente = rodada.trilhas.iter().any(|t| t.celula(funcao).is_some());
         if !presente {
             continue;
