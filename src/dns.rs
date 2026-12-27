@@ -429,6 +429,31 @@ mod tests {
     }
 
     #[test]
+    fn a_para_o_proprio_nome_srv_e_noerror_vazio() {
+        // O nome do SRV é conhecido SÓ pela chave da
+        // tabela SRV (não está no conjunto A nem é
+        // sufixo de chave): A sobre ele é NOERROR
+        // vazio, não NXDOMAIN — é o disjunto do meio
+        // de `conhecido` trabalhando sozinho.
+        let t = tabela_padrao();
+        let q = consulta(16, "_xmpp-server._tcp.alfa.test", 1);
+        let resp = responder(&t, &q).expect("tem resposta");
+        assert_eq!(cabecalho(&resp), (16, 0x8180, 1, 0));
+    }
+
+    #[test]
+    fn srv_para_o_alvo_sem_srv_proprio_e_noerror_vazio() {
+        // O alvo é conhecido SÓ pelo conjunto A (não
+        // tem SRV próprio nem é sufixo de chave): SRV
+        // sobre ele é NOERROR vazio — o primeiro
+        // disjunto de `conhecido` trabalhando sozinho.
+        let t = tabela_padrao();
+        let q = consulta(17, "srv.alfa.test", 33);
+        let resp = responder(&t, &q).expect("tem resposta");
+        assert_eq!(cabecalho(&resp), (17, 0x8180, 1, 0));
+    }
+
+    #[test]
     fn srv_de_dominio_desconhecido_e_nxdomain() {
         let t = tabela_padrao();
         let q = consulta(10, "_xmpp-server._tcp.zzz.test", 33);
