@@ -757,6 +757,37 @@ mod tests {
     }
 
     #[test]
+    fn pacote_escreve_o_detalhe_da_falha_no_placar() {
+        // O detalhe da célula entra no placar do pacote
+        // com o prefixo " — " SÓ quando não é vazio: a
+        // guarda é a linha que o mutante sem `!` inverte.
+        let rodada = Rodada {
+            trilhas: vec![trilha(
+                "c2s:x",
+                vec![
+                    Celula::falha("C5", Via::C2s, "boom detalhado"),
+                    Celula::passa("C1", Via::C2s, ""),
+                ],
+            )],
+            parada: None,
+        };
+        let base = std::env::temp_dir().join(format!("e2e-mod-pacote-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let pacote = escrever_pacote(&rodada, &base, "2026-12-27", "unidade", "teste")
+            .expect("escreve o pacote");
+        let placar = std::fs::read_to_string(pacote.join("placar.md")).expect("lê o placar");
+        assert!(
+            placar.contains("falha — boom detalhado"),
+            "o detalhe da falha entra com o prefixo: {placar}"
+        );
+        assert!(
+            !placar.contains("passa — \n") && !placar.contains("passa — "),
+            "célula sem detalhe não ganha o prefixo: {placar}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn placar_lista_presentes_canonicas_e_extras() {
         let rodada = Rodada {
             trilhas: vec![trilha(
