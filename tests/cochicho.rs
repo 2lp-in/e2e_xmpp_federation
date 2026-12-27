@@ -113,8 +113,8 @@ fn trilha_cochicho_via_sereno_aguarda_o_bouncer() {
         match &c.resultado {
             Resultado::AguardandoSut(detalhe) => {
                 assert!(
-                    detalhe.contains("#13"),
-                    "{f}: gate sem o harness do Sereno: {detalhe}"
+                    detalhe.contains("#55") && detalhe.contains("sereno#8"),
+                    "{f}: gate sem a remedição do Sereno: {detalhe}"
                 );
             }
             outro => panic!("{f} devia aguardar o SUT, veio {}", outro.rotulo()),
