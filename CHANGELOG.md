@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Medição MUC4–MUC8 contra o degrau 4 completo do
+  Burburinho (ticket #56): a trilha
+  `c2s:burburinho-muc` passa a medir no commit
+  `f9d22e2f30cd98affda679b48dea41b2ef3e093d` (degrau
+  inteiro, aceite burburinho#80 fechado) e as cinco
+  células que estrearam `aguardando SUT` viram
+  medição no fio — mensagem de grupo com reflexão e
+  histórico, moderação e papéis, convites mediado e
+  direto com recusa, arquivo de sala via MAM e
+  occupant-id estável. Trilha 8/8 em `passa` na
+  rodada `2026-12-27-muc-degrau4`, sem divergência
+  medida. Métodos novos de MUC no agente validador
+  e registro em `docs/muc.md`.
 - Fechamento da dívida de mutação do #8 (ticket
   #48): `src/openfire.rs` avaliado nas linhas de
   unidade e lenta (161 mutantes: 136 pegos, 22

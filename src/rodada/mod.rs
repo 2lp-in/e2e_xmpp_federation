@@ -263,9 +263,9 @@ pub enum Trilha {
     /// as linhas em `aguardando SUT`, à espera do
     /// harness do Cochicho (#12).
     CensoCochicho,
-    /// A trilha MUC (ticket #27): MUC1–MUC3 medidos
-    /// contra o Burburinho descartável, MUC4–MUC8
-    /// aguardando o degrau 4.
+    /// A trilha MUC (ticket #27; degrau inteiro no
+    /// #56): MUC1–MUC8 medidos contra o Burburinho
+    /// descartável no commit do degrau 4 completo.
     MucBurburinho,
     /// A trilha do Cochicho contra o Prosody
     /// descartável (ticket #12): a coreografia pelo
