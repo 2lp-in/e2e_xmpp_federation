@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Fechamento da dívida de mutação do #11 (ticket
+  #30): suíte de unidade do respondedor DNS com
+  sondas de fio byte a byte e ciclo de vida por UDP
+  cru, testes de tabela de `srv_de`/`srv_direto_de`
+  e, na federação, a guarda de repetição do login,
+  o predicado de caminho dos logs e o combinador
+  de provas como funções nomeadas com roteiros e
+  tabela-verdade. Placar medido: dns.rs 43/49
+  pegos (4 escapados equivalentes provados, 2
+  inviáveis); diff da federação 8/14 pegos, com a
+  guarda morta à mão e 3 escapados nomeados no
+  laudo (retornos de `caminho_dos_logs` e o braço
+  de sucesso de `encerrar`).
 - Harness descartável do Openfire (ticket #8): o
   Openfire 5.1.2 pinado (artefato oficial da Ignite
   Realtime, sha256 registrado) virou o quarto

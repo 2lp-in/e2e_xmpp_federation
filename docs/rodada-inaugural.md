@@ -166,6 +166,54 @@ evidência com contingência. O restante do diff
 (agente, drivers, runner) segue a dívida de mutação
 já registrada pros tickets anteriores.
 
+### Fechamento da dívida (#30) — desenho
+
+A dívida dos 28 escapados se fecha por família, com
+teste determinístico na linha rápida (o aceite do
+ticket #30):
+
+- **(a) Formato de fio:** suíte de unidade do
+  respondedor com pacotes montados à mão e
+  conferência byte a byte da resposta (id, flags,
+  rcode, contagens, eco da pergunta, TTL e o rdata
+  SRV em formato de fio), incluindo os pacotes
+  truncados e o ponteiro de compressão na pergunta.
+- **(b) Contingência e ciclo de vida:** `srv_de` e
+  `srv_direto_de` exercitados sem SRV de TLS direto
+  registrado e com ele; o respondedor observado por
+  UDP cru antes e depois de `parar` e do Drop.
+- **(c) Guarda de repetição:** o laço de
+  `conectar_burburinho` sobre uma função de conexão
+  injetável, com roteiros de falha de handshake,
+  falha de outra natureza e sucesso após repetições.
+- **(d) Evidência com contingência:** o predicado de
+  `caminho_dos_logs` e o combinador de provas de
+  `encerrar` com tabela-verdade em unidade.
+
+Equivalências que sobrevivam à medição voltam
+nomeadas no laudo do #30, com a justificativa.
+
+### Fechamento da dívida (#30) — resultado
+
+Medido em 2026-12-27, na janela quieta da
+madrugada: `src/dns.rs` inteiro, 49 mutantes — 43
+pegos (41 pela corrida, 2 pelos testes
+discriminantes dos disjuntos de `conhecido`,
+verificados à mão), 2 inviáveis e 4 escapados
+equivalentes provados: `TabelaDns::nova`→`Default`
+(a função É o default), a fronteira de 12 bytes
+(`<`→`==`/`<=`: o None cedo e o None do fim da
+análise são o mesmo observável) e `|`→`^` nas
+flags (rcode 0 ou 3, bits disjuntos de `0x8180`).
+No diff da federação, 14 mutantes — 8 pegos, 3
+inviáveis e 3 escapados nomeados (os retornos
+inteiros de `caminho_dos_logs`, prosa de evidência
+sem portão, e a deleção do braço de sucesso de
+`encerrar`, só alcançável pela linha lenta); a
+guarda de repetição, que o diff não regenerou,
+teve `<`→`<=`, `<`→`==` e `&&`→`||` mortos à mão
+pelos roteiros. As famílias (a)–(d) estão fechadas.
+
 ## Fora desta rodada, nomeado
 
 - S5, S6 e S7 contra SUT×SUT (a rodada com o peer já

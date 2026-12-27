@@ -11,7 +11,7 @@ use super::{Celula, Roteiro, TrilhaResultado, Via};
 use crate::agente::{Agente, ConfigConexao};
 use crate::burburinho::BurburinhoDriver;
 use crate::dns::{DnsBancada, TabelaDns};
-use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
+use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido, ProvaDesmontagem};
 use crate::peer::Rede;
 use crate::prosody::ProsodyDriver;
 use std::sync::Arc;
@@ -69,13 +69,21 @@ fn cfg_agente(
     }
 }
 
-/// A conexão com a régua do burburinho#65: repete só a
-/// falha de handshake da subida STARTTLS.
-fn conectar_burburinho(cfg: &ConfigConexao) -> Result<Agente, String> {
+/// O laço da régua do burburinho#65 sobre uma função
+/// de conexão qualquer: repete só a falha de
+/// handshake da subida STARTTLS, no máximo 5
+/// tentativas; erro de outra natureza aborta na
+/// hora. Genérico pra entrar com roteiro nos testes
+/// (família (c) do #30) — o comportamento é o que
+/// `conectar_burburinho` sempre teve.
+fn conectar_com_repeticao<T, E: std::fmt::Display + std::fmt::Debug>(
+    cfg: &ConfigConexao,
+    mut conectar: impl FnMut(&ConfigConexao) -> Result<T, E>,
+) -> Result<T, String> {
     let mut tentativas = 0;
     loop {
         tentativas += 1;
-        match Agente::conectar_starttls(cfg) {
+        match conectar(cfg) {
             Ok(a) => return Ok(a),
             Err(e) if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") => {
                 continue;
@@ -88,6 +96,12 @@ fn conectar_burburinho(cfg: &ConfigConexao) -> Result<Agente, String> {
             }
         }
     }
+}
+
+/// A conexão com a régua do burburinho#65: repete só a
+/// falha de handshake da subida STARTTLS.
+fn conectar_burburinho(cfg: &ConfigConexao) -> Result<Agente, String> {
+    conectar_com_repeticao(cfg, Agente::conectar_starttls)
 }
 
 fn subir_par(cenario: CenarioCertificado) -> Result<Par, String> {
@@ -156,6 +170,20 @@ fn subir_par(cenario: CenarioCertificado) -> Result<Par, String> {
     })
 }
 
+/// A linha de log nomeia o caminho de autenticação
+/// s2s? Um termo basta (família (d) do #30).
+fn linha_de_caminho(texto: &str) -> bool {
+    let t = texto.to_lowercase();
+    t.contains("external") || t.contains("authenticated")
+}
+
+/// As duas provas de desmontagem completas? A
+/// desmontagem da rodada só está provada com as duas
+/// (família (d) do #30).
+fn provas_completas(a: &ProvaDesmontagem, b: &ProvaDesmontagem) -> bool {
+    a.completa() && b.completa()
+}
+
 /// O que os logs dos dois lados dizem do caminho de
 /// autenticação s2s: as linhas com o nome do caminho
 /// entram na evidência; o resto é a base estrutural
@@ -167,8 +195,7 @@ fn caminho_dos_logs(par: &Par) -> String {
         ("burburinho", par.burb.coletar_logs().unwrap_or_default()),
     ] {
         for l in &logs {
-            let t = l.texto.to_lowercase();
-            if t.contains("external") || t.contains("authenticated") {
+            if linha_de_caminho(&l.texto) {
                 achados.push(format!("{lado}: {}", l.texto.trim()));
             }
         }
@@ -220,7 +247,7 @@ fn encerrar(mut r: Roteiro<Par>, nome: &str, cenario_rotulo: &str) -> TrilhaResu
     let (desmontagem, falha) = match (&p1, &p2) {
         (Ok(a), Ok(b)) => (
             Some(format!("prosody: {a:?} | burburinho: {b:?}")),
-            if a.completa() && b.completa() {
+            if provas_completas(a, b) {
                 None
             } else {
                 Some(format!(
@@ -412,4 +439,107 @@ pub fn le() -> TrilhaResultado {
         "certificados estilo Let's Encrypt",
         false,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn cfg() -> ConfigConexao {
+        cfg_agente(5222, Vec::new(), BETA, "carol", "celular", 1)
+    }
+
+    /// Roteiro de conexão: consome os resultados um a
+    /// um e conta as chamadas — o dublê determinístico
+    /// da guarda de repetição (família (c) do #30).
+    fn roteiro(
+        resultados: Vec<Result<(), String>>,
+    ) -> (
+        impl FnMut(&ConfigConexao) -> Result<(), String>,
+        std::rc::Rc<RefCell<usize>>,
+    ) {
+        let chamadas = std::rc::Rc::new(RefCell::new(0));
+        let contagem = chamadas.clone();
+        let mut fila = resultados.into_iter();
+        let conectar = move |_: &ConfigConexao| {
+            *contagem.borrow_mut() += 1;
+            fila.next().expect("roteiro esgotado")
+        };
+        (conectar, chamadas)
+    }
+
+    #[test]
+    fn repeticao_so_no_handshake_ate_o_sucesso() {
+        let (conectar, chamadas) = roteiro(vec![
+            Err("handshake TLS falhou: EOF".to_string()),
+            Err("handshake TLS falhou: EOF".to_string()),
+            Ok(()),
+        ]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(*chamadas.borrow(), 3);
+    }
+
+    #[test]
+    fn erro_de_outra_natureza_aborta_na_primeira() {
+        let (conectar, chamadas) = roteiro(vec![Err("autenticação recusada".to_string()), Ok(())]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        let erro = r.expect_err("erro de outra natureza não repete");
+        assert!(erro.contains("tentativa 1"), "{erro}");
+        assert!(erro.contains("carol"), "{erro}");
+        assert_eq!(*chamadas.borrow(), 1);
+    }
+
+    #[test]
+    fn handshake_persistente_para_em_cinco_tentativas() {
+        let (conectar, chamadas) = roteiro(vec![
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Ok(()),
+        ]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        let erro = r.expect_err("cinco falhas seguidas desistem");
+        assert!(erro.contains("tentativa 5"), "{erro}");
+        assert_eq!(*chamadas.borrow(), 5);
+    }
+
+    #[test]
+    fn sucesso_imediato_nao_repete() {
+        let (conectar, chamadas) = roteiro(vec![Ok(())]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(*chamadas.borrow(), 1);
+    }
+
+    #[test]
+    fn linha_de_caminho_casa_um_ou_outro_termo() {
+        // Família (d) do #30: um termo por vez basta.
+        assert!(linha_de_caminho("s2sout: EXTERNAL authentication"));
+        assert!(linha_de_caminho("authenticated as alfa.test"));
+        assert!(linha_de_caminho("External Authenticated"));
+        assert!(!linha_de_caminho("stream opened"));
+        assert!(!linha_de_caminho(""));
+    }
+
+    #[test]
+    fn provas_completas_exige_as_duas() {
+        let completa = ProvaDesmontagem {
+            processo_ausente: true,
+            portas_livres: true,
+            diretorio_removido: true,
+        };
+        let incompleta = ProvaDesmontagem {
+            processo_ausente: true,
+            portas_livres: false,
+            diretorio_removido: true,
+        };
+        assert!(provas_completas(&completa, &completa));
+        assert!(!provas_completas(&completa, &incompleta));
+        assert!(!provas_completas(&incompleta, &completa));
+        assert!(!provas_completas(&incompleta, &incompleta));
+    }
 }
