@@ -17,14 +17,15 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-/// O commit da `main` do Sereno sob teste: nele o
-/// bouncer é o esqueleto do Dia Zero com as specs
-/// fechadas (API sereno#14, store sereno#3, pilha
-/// sereno#4) e as implementações abertas (store
-/// sereno#8, transporte sereno#9).
+/// O commit da `main` do Sereno sob teste: o merge
+/// do sereno#17, com o store (sereno#8) e o
+/// transporte XMPP (sereno#9) entregues e fechados
+/// como módulos. O binário desse commit ainda só
+/// exercita o boot do store e sai — o serviço
+/// montado (API e sessão) não existe nele.
 /// `E2E_SERENO_COMMIT` sobrepõe, como nos outros
 /// harnesses.
-pub const COMMIT_PINADO: &str = "c1eba58ce8a7651b0f90e4ff87d6bb06c1331c90";
+pub const COMMIT_PINADO: &str = "d23417a47a5cdc4bbccaa480b5248578b613fee4";
 
 static CONTADOR: AtomicU64 = AtomicU64::new(0);
 

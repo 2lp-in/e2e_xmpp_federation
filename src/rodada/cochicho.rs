@@ -627,7 +627,7 @@ pub fn via_sereno() -> TrilhaResultado {
         "sonda do Sereno no commit {commit_curto}: banner {:?}; código de saída {:?}; ficou de pé: {}; escutas: {:?}",
         rel.banner, rel.codigo_saida, rel.ficou_de_pe, rel.portas_escutando
     );
-    let detalhe = "o harness do #13 mediu o bouncer ainda sem implementação: sem o transporte (sereno#9) não há sessão do Sereno contra o servidor, e sem o store (sereno#8) não há persistência pra medir; a rodada do par é o #14".to_string();
+    let detalhe = "a remedição do #55 mediu o bouncer no commit atual da main: o store (sereno#8) e o transporte (sereno#9) estão entregues e fechados como módulos, mas o binário ainda só exercita o boot do store e sai — falta o serviço montado (API e sessão) pra segurar a coreografia, e essa implementação não tem ticket aberto no repo do Sereno".to_string();
     let mut celulas: Vec<Celula> = [
         "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "OM1", "OM2", "OM3",
     ]
