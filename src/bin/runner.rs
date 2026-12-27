@@ -36,8 +36,14 @@ fn hoje_e_id() -> (String, String) {
     let agora = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    let dias = (agora.as_secs() / 86_400) as i64;
-    let segundos = agora.as_secs() % 86_400;
+    de_epoch(agora.as_secs())
+}
+
+/// Segundos desde a época Unix → (data, id) em UTC.
+/// Pura: é a metade testável de `hoje_e_id`.
+fn de_epoch(total_segundos: u64) -> (String, String) {
+    let dias = (total_segundos / 86_400) as i64;
+    let segundos = total_segundos % 86_400;
     let z = dias + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;
@@ -155,5 +161,89 @@ fn main() -> ExitCode {
             eprintln!("escrever o pacote falhou: {e}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn par(segundos: u64) -> (String, String) {
+        de_epoch(segundos)
+    }
+
+    #[test]
+    fn epoch_zero_e_a_origem() {
+        assert_eq!(par(0), ("1970-01-01".to_string(), "000000".to_string()));
+    }
+
+    #[test]
+    fn fim_do_dia_nao_vira_a_data() {
+        assert_eq!(
+            par(86_399),
+            ("1970-01-01".to_string(), "235959".to_string())
+        );
+    }
+
+    #[test]
+    fn marco_de_1970_discrimina_os_termos_de_yoe() {
+        // Encontrado por varredura: nesta data os
+        // termos doe/36_524 trocam o ano se o `+` virar
+        // `-` ou `*` na expressão de yoe.
+        assert_eq!(
+            par(5_097_600),
+            ("1970-03-01".to_string(), "000000".to_string())
+        );
+    }
+
+    #[test]
+    fn inicio_de_era_tem_doe_zero() {
+        // 2000-03-01 abre uma era de 400 anos (doe=0):
+        // o termo final de yoe é 0/146_096 aqui, e a
+        // troca do `-` por `/` dividiria por zero.
+        assert_eq!(
+            par(951_868_800),
+            ("2000-03-01".to_string(), "000000".to_string())
+        );
+    }
+
+    #[test]
+    fn ano_2000_tem_29_de_fevereiro() {
+        assert_eq!(
+            par(951_782_400),
+            ("2000-02-29".to_string(), "000000".to_string())
+        );
+    }
+
+    #[test]
+    fn virada_de_ano_e_de_segundos() {
+        assert_eq!(
+            par(1_767_225_600),
+            ("2026-01-01".to_string(), "000000".to_string())
+        );
+        assert_eq!(
+            par(1_767_225_661),
+            ("2026-01-01".to_string(), "000101".to_string())
+        );
+    }
+
+    #[test]
+    fn data_conhecida_desta_bancada() {
+        assert_eq!(
+            par(1_798_329_600),
+            ("2026-12-27".to_string(), "000000".to_string())
+        );
+    }
+
+    #[test]
+    fn ano_2100_nao_e_bissexto() {
+        assert_eq!(
+            par(4_102_444_799),
+            ("2099-12-31".to_string(), "235959".to_string())
+        );
+        assert_eq!(
+            par(4_102_444_800),
+            ("2100-01-01".to_string(), "000000".to_string())
+        );
     }
 }

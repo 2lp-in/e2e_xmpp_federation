@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Fechamento da dívida de mutação do #10 (ticket
+  #28): 204 mutantes avaliados nas quatro fatias
+  que faltavam — `rodada/contrato.rs` (26: 23 pegos,
+  3 inviáveis, 0 escapados, com dublês de um defeito
+  só dirigindo `executar_contrato` e a régua de
+  repetição do disco sob três dublês), `bin/runner.rs`
+  (94: 88 pegos, 4 detectados por não-terminação e
+  2 equivalentes provados no ramo inalcançável de
+  `de_epoch`, extraída pura de `hoje_e_id` com datas
+  discriminantes achadas por varredura), e os
+  roteiros `rodada/c2s.rs` (58) e `rodada/s2s.rs`
+  (26) nas linhas lenta e de unidade — com os
+  escapados restantes nomeados um a um em
+  `docs/runner.md` (guardas de repetição do
+  handshake do burburinho#65, prosa de evidência, o
+  `&&` do C8 e a prioridade do C7 no Openfire,
+  provada insensível à mão). Medida de ambiente
+  registrada: a linha lenta de mutação roda com
+  `TMPDIR` em tmpfs dedicado, porque o diretório de
+  instância sobre o overlay reprova o C5 na linha
+  de base.
 - Fechamento da dívida de mutação do #9 (ticket
   #25): os 73 mutantes do `src/burburinho.rs`
   atual avaliados nas linhas rápida (unidade nova
