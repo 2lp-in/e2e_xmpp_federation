@@ -1420,6 +1420,16 @@ mod testes {
     }
 
     #[test]
+    fn url_codificar_espaco_vira_mais_e_resto_percentual() {
+        // O braço do espaço é o que o formulário espera
+        // (`+`, não `%20`): sem ele, a senha com espaço
+        // chegaria diferente no console.
+        assert_eq!(url_codificar("a b"), "a+b");
+        assert_eq!(url_codificar("senha forte!"), "senha+forte%21");
+        assert_eq!(url_codificar("ok-._~09azAZ"), "ok-._~09azAZ");
+    }
+
+    #[test]
     fn deschuncar_aceita_pedaco_que_fecha_exato_no_fim() {
         // O pedaço preenche o restante sem CRLF depois:
         // a fronteira é `<` — com `<=` ele seria
