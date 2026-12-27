@@ -260,6 +260,19 @@ feature** e os itens `search`, `proxy`, `pubsub` e
   molde do `s2s:ejabberd`: o peer conecta, autentica
   por EXTERNAL e entrega mensagem em conta local.
 
+## Fechamento da dívida de mutação (#48) — desenho
+
+O restante do diff do #8: `src/openfire.rs` nas
+linhas de unidade (as funções puras do cliente HTTP
+mínimo primeiro) e lenta (`tests/openfire.rs`, em
+shards, `TMPDIR` em tmpfs dedicado); os mutantes de
+`autenticar`/`autenticar_plain` do agente
+verificados à mão contra as trilhas que os exercem
+(o PLAIN sobre TLS é o daqui); e os dois de
+`uso`/`main` do runner cobertos pela avaliação
+integral do #28. O resultado fica no fim desta
+seção quando o ciclo fechar.
+
 Divergência medida no Openfire é fato registrado —
 célula nomeada na matriz e evidência no pacote. O
 Openfire é projeto de fora (Ignite Realtime):
