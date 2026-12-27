@@ -270,8 +270,37 @@ shards, `TMPDIR` em tmpfs dedicado); os mutantes de
 verificados à mão contra as trilhas que os exercem
 (o PLAIN sobre TLS é o daqui); e os dois de
 `uso`/`main` do runner cobertos pela avaliação
-integral do #28. O resultado fica no fim desta
-seção quando o ciclo fechar.
+integral do #28.
+
+**Resultado (fechamento do #48).**
+`src/openfire.rs` — 161 mutantes: 136 pegos
+(linhas de unidade e lenta somadas), 22 inviáveis
+e 3 nomeados: o `>`→`==` do prazo de espera das
+portas em `subir_instancia` (a família dos prazos:
+o laço conecta antes de consultar o prazo e a
+igualdade de instantes nunca ocorre), e dois
+equivalentes provados — o `+`→`*` do fim de tag em
+`campos_input` (o byte a mais é o `>`, que nenhuma
+leitura de atributo usa) e o `<`→`<=` da guarda de
+truncamento em `deschuncar` (nos três casos —
+menor, igual, maior — os dois operadores devolvem
+a mesma saída; a guarda existe pra não fatiar além
+do fim). A unidade nova cobriu as fronteiras do
+cliente HTTP (chunked que fecha exato, resposta
+que só deschunca quando o valor diz `chunked`,
+URL nos quatro formatos, o braço do espaço em
+`url_codificar`) e a família dos drivers.
+`src/agente/mod.rs`, família
+`autenticar`/`autenticar_plain` — 7 mutantes: 6
+mortos à mão (os de SCRAM contra a trilha do
+Prosody; os de PLAIN e o `!` do fallback contra a
+trilha daqui, que é a que exerce PLAIN sobre TLS)
+e 1 nomeado: o `!` da guarda de `conferir_sucesso`
+— sem ele, a conferência da assinatura do servidor
+é pulada quando o `<success>` vem com conteúdo e
+tentada quando vem vazio; discriminar exige um
+servidor que minta a assinatura ou a omita, o que
+a bancada caixa-preta não injeta com SUTs reais.
 
 Divergência medida no Openfire é fato registrado —
 célula nomeada na matriz e evidência no pacote. O
