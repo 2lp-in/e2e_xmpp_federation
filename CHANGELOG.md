@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Fechamento da dívida de mutação do #8 (ticket
+  #48): `src/openfire.rs` avaliado nas linhas de
+  unidade e lenta (161 mutantes: 136 pegos, 22
+  inviáveis, 3 nomeados — o prazo de espera das
+  portas e dois equivalentes provados em
+  `campos_input`/`deschuncar`), com unidade nova
+  pras fronteiras do cliente HTTP mínimo; e a
+  família `autenticar`/`autenticar_plain` do agente
+  verificada à mão contra as trilhas do Prosody
+  (SCRAM) e do Openfire (PLAIN) — 6 mortos, 1
+  nomeado (a guarda de `conferir_sucesso`). Os dois
+  mutantes de `uso`/`main` do runner estavam
+  cobertos pela avaliação integral do #28.
+  Resultado permanente em `docs/openfire.md`.
 - Fechamento da dívida de mutação do #7 (ticket
   #46): `src/ejabberd.rs` avaliado nas linhas de
   unidade e lenta (62 mutantes: 46 pegos, 13
