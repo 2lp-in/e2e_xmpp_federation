@@ -407,6 +407,25 @@ fn porta_livre() -> Result<u16, ErroDriver> {
         .port())
 }
 
+/// As quatro portas distintas da instância (c2s,
+/// c2s TLS direto, s2s, s2s TLS direto): sorteio sem
+/// repetição, extraído de `subir_instancia` pra
+/// fronteira do laço ter teste de unidade (ticket
+/// #25).
+fn sortear_portas() -> Result<[u16; 4], ErroDriver> {
+    let mut portas = HashSet::new();
+    while portas.len() < 4 {
+        portas.insert(porta_livre()?);
+    }
+    let mut it = portas.into_iter();
+    Ok([
+        it.next().unwrap(),
+        it.next().unwrap(),
+        it.next().unwrap(),
+        it.next().unwrap(),
+    ])
+}
+
 fn ler_logs_do_arquivo(log: &Path) -> Vec<LinhaLog> {
     let Ok(texto) = fs::read_to_string(log) else {
         return Vec::new();
@@ -673,17 +692,7 @@ impl BurburinhoDriver {
             .and_then(|_| fs::write(&ca_path, pem("CERTIFICATE", &ca_der)))
             .map_err(|e| ErroDriver::Provisionamento(format!("certificados: {e}")))?;
 
-        let mut portas = HashSet::new();
-        while portas.len() < 4 {
-            portas.insert(porta_livre()?);
-        }
-        let mut it = portas.into_iter();
-        let (p_c2s, p_c2s_tls, p_s2s, p_s2s_tls) = (
-            it.next().unwrap(),
-            it.next().unwrap(),
-            it.next().unwrap(),
-            it.next().unwrap(),
-        );
+        let [p_c2s, p_c2s_tls, p_s2s, p_s2s_tls] = sortear_portas()?;
 
         let config = dir.join("burburinho.toml");
         let texto = format!(
