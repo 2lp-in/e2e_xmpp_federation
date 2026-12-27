@@ -298,6 +298,18 @@ impl Agente {
         self.abrir_stream(passo)?;
         let features = self.esperar_features(passo)?;
         if !features.contains("SCRAM-SHA-256") {
+            // O fallback medido do ticket #8: o Openfire
+            // 5.1.2 pinado não anuncia SCRAM-SHA-256 (os
+            // mecanismos dele são PLAIN, SCRAM-SHA-1,
+            // CRAM-MD5, DIGEST-MD5 e SCRAM-SHA-1-PLUS).
+            // PLAIN só entra aqui — depois do TLS já
+            // estabelecido, que é onde todo fluxo do
+            // agente autentica — e só quando SCRAM-SHA-256
+            // não foi anunciado: servidor que anuncia o
+            // SCRAM forte segue pelo caminho de sempre.
+            if features.contains("PLAIN") {
+                return self.autenticar_plain(passo);
+            }
             return Err(ErroAgente::novo(
                 passo,
                 "ERR_SASL",
@@ -344,6 +356,33 @@ impl Agente {
             scram
                 .conferir_sucesso(&conteudo)
                 .map_err(|e| ErroAgente::novo(passo, "ERR_SASL", e))?;
+        }
+        Ok(())
+    }
+
+    /// SASL PLAIN (RFC 4616): `authzid \0 authcid \0
+    /// senha` em base64, numa tacada só. Só é chamado
+    /// com o TLS já de pé (ver `autenticar`): a senha
+    /// nunca cruza em claro nesta bancada.
+    fn autenticar_plain(&mut self, passo: &str) -> Result<(), ErroAgente> {
+        use base64::Engine;
+        let carga = format!("\0{}\0{}", self.cfg.usuario, self.cfg.senha);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(carga.as_bytes());
+        self.enviar_bruto(
+            &format!(
+                "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>{b64}</auth>"
+            ),
+            passo,
+        )?;
+        let fim = self.esperar_elemento(passo, |el| {
+            el.contains("<success") || el.contains("<failure")
+        })?;
+        if fim.contains("<failure") {
+            return Err(ErroAgente::novo(
+                passo,
+                "ERR_SASL",
+                format!("SASL PLAIN recusado: {fim}"),
+            ));
         }
         Ok(())
     }

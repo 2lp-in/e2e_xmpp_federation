@@ -11,6 +11,7 @@ use crate::agente::{Agente, ConfigConexao};
 use crate::burburinho::BurburinhoDriver;
 use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
 use crate::ejabberd::EjabberdDriver;
+use crate::openfire::OpenfireDriver;
 use crate::peer::{CaminhoAutenticacao, ConfigPeer, Peer, Rede, VarianteCert};
 use crate::prosody::ProsodyDriver;
 use std::sync::Arc;
@@ -490,6 +491,104 @@ pub fn ejabberd() -> TrilhaResultado {
         r,
         "s2s:ejabberd",
         "ejabberd 23.10-1 (pinado) × peer roteirizado".into(),
+        logs,
+        prova,
+    )
+}
+
+// ———————————————————————————————— Openfire ————————————————————————————————
+
+struct EstadoS2sOpenfire {
+    d: OpenfireDriver,
+    rede: Arc<Rede>,
+    porta_s2s: u16,
+}
+
+pub fn openfire() -> TrilhaResultado {
+    let rede: Arc<Rede> = Rede::nova();
+    let mut d = OpenfireDriver::da_rede(&rede);
+    let pedido_o = Pedido {
+        dominio: "alfa.test".to_string(),
+        cenario: CenarioCertificado::CaBancada,
+        capacidades: Capacidades {
+            mam: false,
+            carbons: true,
+            stream_management: true,
+            dialback: true,
+            websocket: false,
+            direct_tls: true,
+        },
+    };
+    let setup = d
+        .provisionar(&pedido_o)
+        .and_then(|_| d.criar_conta("alice", SENHA));
+    let porta_s2s = setup
+        .as_ref()
+        .ok()
+        .and_then(|_| d.enderecos().ok())
+        .and_then(|e| e.s2s_starttls)
+        .unwrap_or(0);
+    let mut r = Roteiro::novo(EstadoS2sOpenfire { d, rede, porta_s2s });
+    if let Err(e) = setup {
+        r.passo("S2", Via::S2s, move |_| Err(format!("setup: {e:?}")));
+        let logs = r.estado.d.coletar_logs().unwrap_or_default();
+        let prova = r.estado.d.desmontar();
+        return encerrar(
+            r,
+            "s2s:openfire",
+            "Openfire 5.1.2 (pinado) × peer roteirizado".into(),
+            logs,
+            prova,
+        );
+    }
+
+    r.passo("S2", Via::S2s, |e| {
+        let beta = Peer::subir(
+            cfg_peer("beta.test", VarianteCert::Completo, true),
+            e.rede.clone(),
+        )
+        .map_err(|err| format!("peer beta sobe: {err:?}"))?;
+        let sessao = beta
+            .conectar_em("127.0.0.1", e.porta_s2s, "alfa.test")
+            .map_err(|err| format!("conecta no openfire: {err:?}"))?;
+        if sessao.caminho() != CaminhoAutenticacao::Externo {
+            return Err(format!(
+                "a federação com o openfire devia ser EXTERNAL, foi {:?}",
+                sessao.caminho()
+            ));
+        }
+        sessao
+            .enviar_mensagem("alice@alfa.test", "federacao real no openfire")
+            .map_err(|err| format!("envia: {err:?}"))?;
+        let end = e.d.enderecos().map_err(|err| format!("{err:?}"))?;
+        let mut alice = Agente::conectar_starttls(&ConfigConexao {
+            host: "127.0.0.1".to_string(),
+            porta: end.c2s_starttls.expect("porta c2s"),
+            dominio: "alfa.test".to_string(),
+            usuario: "alice".to_string(),
+            senha: SENHA.to_string(),
+            recurso: "celular".to_string(),
+            ca_der: e.d.ca_der(),
+            sm: false,
+            timeout: Duration::from_secs(30),
+        })
+        .map_err(|err| format!("alice conecta: {err:?}"))?;
+        alice
+            .anunciar_presenca()
+            .map_err(|err| format!("{err:?}"))?;
+        alice
+            .esperar_mensagem("bancada@beta.test", "federacao real no openfire")
+            .map_err(|err| format!("alice recebe da federação: {err:?}"))?;
+        alice.sair().map_err(|err| format!("{err:?}"))?;
+        Ok("EXTERNAL na ida; mensagem do peer entregue na conta local".to_string())
+    });
+
+    let logs = r.estado.d.coletar_logs().unwrap_or_default();
+    let prova = r.estado.d.desmontar();
+    encerrar(
+        r,
+        "s2s:openfire",
+        "Openfire 5.1.2 (pinado) × peer roteirizado".into(),
         logs,
         prova,
     )

@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Harness descartável do Openfire (ticket #8): o
+  Openfire 5.1.2 pinado (artefato oficial da Ignite
+  Realtime, sha256 registrado) virou o quarto
+  servidor da bancada, como imagem descartável por
+  provisionamento no molde do ticket #39, com
+  driver próprio (`src/openfire.rs`), suíte de
+  contrato, rodada c2s (C1–C8) e rodada s2s
+  EXTERNAL no pacote
+  `docs/sessions/2026-12-26-openfire-estreia/` e as
+  colunas dele na matriz consolidada. O setup é o
+  assistente web dirigido por HTTP e as contas
+  nascem pelo console; como o 5.1.2 não anuncia
+  SCRAM-SHA-256, o agente ganhou PLAIN sobre TLS
+  (só quando o SCRAM forte não é anunciado).
+  Medidos e registrados: MAM não está no artefato
+  (C6 declarado) e o carbon received não é gerado
+  pra mensagem ao JID bare (C7 divergência nomeada
+  com controle positivo). O restante da mutação do
+  fluxo do driver ficou nomeado no ticket #48.
 - Harness descartável do ejabberd (ticket #7): o
   ejabberd 23.10-1 pinado virou o terceiro servidor
   da bancada, como imagem descartável por
