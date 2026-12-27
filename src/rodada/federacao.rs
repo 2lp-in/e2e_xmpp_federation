@@ -11,7 +11,7 @@ use super::{Celula, Roteiro, TrilhaResultado, Via};
 use crate::agente::{Agente, ConfigConexao};
 use crate::burburinho::BurburinhoDriver;
 use crate::dns::{DnsBancada, TabelaDns};
-use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
+use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido, ProvaDesmontagem};
 use crate::peer::Rede;
 use crate::prosody::ProsodyDriver;
 use std::sync::Arc;
@@ -69,13 +69,21 @@ fn cfg_agente(
     }
 }
 
-/// A conexão com a régua do burburinho#65: repete só a
-/// falha de handshake da subida STARTTLS.
-fn conectar_burburinho(cfg: &ConfigConexao) -> Result<Agente, String> {
+/// O laço da régua do burburinho#65 sobre uma função
+/// de conexão qualquer: repete só a falha de
+/// handshake da subida STARTTLS, no máximo 5
+/// tentativas; erro de outra natureza aborta na
+/// hora. Genérico pra entrar com roteiro nos testes
+/// (família (c) do #30) — o comportamento é o que
+/// `conectar_burburinho` sempre teve.
+fn conectar_com_repeticao<T, E: std::fmt::Display + std::fmt::Debug>(
+    cfg: &ConfigConexao,
+    mut conectar: impl FnMut(&ConfigConexao) -> Result<T, E>,
+) -> Result<T, String> {
     let mut tentativas = 0;
     loop {
         tentativas += 1;
-        match Agente::conectar_starttls(cfg) {
+        match conectar(cfg) {
             Ok(a) => return Ok(a),
             Err(e) if tentativas < 5 && format!("{e}").contains("handshake TLS falhou") => {
                 continue;
@@ -88,6 +96,12 @@ fn conectar_burburinho(cfg: &ConfigConexao) -> Result<Agente, String> {
             }
         }
     }
+}
+
+/// A conexão com a régua do burburinho#65: repete só a
+/// falha de handshake da subida STARTTLS.
+fn conectar_burburinho(cfg: &ConfigConexao) -> Result<Agente, String> {
+    conectar_com_repeticao(cfg, Agente::conectar_starttls)
 }
 
 fn subir_par(cenario: CenarioCertificado) -> Result<Par, String> {
@@ -156,6 +170,20 @@ fn subir_par(cenario: CenarioCertificado) -> Result<Par, String> {
     })
 }
 
+/// A linha de log nomeia o caminho de autenticação
+/// s2s? Um termo basta (família (d) do #30).
+fn linha_de_caminho(texto: &str) -> bool {
+    let t = texto.to_lowercase();
+    t.contains("external") || t.contains("authenticated")
+}
+
+/// As duas provas de desmontagem completas? A
+/// desmontagem da rodada só está provada com as duas
+/// (família (d) do #30).
+fn provas_completas(a: &ProvaDesmontagem, b: &ProvaDesmontagem) -> bool {
+    a.completa() && b.completa()
+}
+
 /// O que os logs dos dois lados dizem do caminho de
 /// autenticação s2s: as linhas com o nome do caminho
 /// entram na evidência; o resto é a base estrutural
@@ -167,8 +195,7 @@ fn caminho_dos_logs(par: &Par) -> String {
         ("burburinho", par.burb.coletar_logs().unwrap_or_default()),
     ] {
         for l in &logs {
-            let t = l.texto.to_lowercase();
-            if t.contains("external") || t.contains("authenticated") {
+            if linha_de_caminho(&l.texto) {
                 achados.push(format!("{lado}: {}", l.texto.trim()));
             }
         }
@@ -220,7 +247,7 @@ fn encerrar(mut r: Roteiro<Par>, nome: &str, cenario_rotulo: &str) -> TrilhaResu
     let (desmontagem, falha) = match (&p1, &p2) {
         (Ok(a), Ok(b)) => (
             Some(format!("prosody: {a:?} | burburinho: {b:?}")),
-            if a.completa() && b.completa() {
+            if provas_completas(a, b) {
                 None
             } else {
                 Some(format!(
