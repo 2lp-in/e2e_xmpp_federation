@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Fechamento da dívida de mutação do #9 (ticket
+  #25): os 73 mutantes do `src/burburinho.rs`
+  atual avaliados nas linhas rápida (unidade nova
+  no arquivo, com o sorteio de portas extraído pra
+  `sortear_portas()`) e lenta (a rodada real do
+  driver em três shards) — 57 pegos, 11 inviáveis
+  e 5 escapados nomeados um a um no laudo (guarda
+  de build em cache frio, quinta porta do sorteio,
+  repetição por trava do `user add` e o par do
+  prazo de espera das portas). Suíte completa
+  verde na mesma janela.
 - Fechamento da dívida de mutação do #11 (ticket
   #30): suíte de unidade do respondedor DNS com
   sondas de fio byte a byte e ciclo de vida por UDP
