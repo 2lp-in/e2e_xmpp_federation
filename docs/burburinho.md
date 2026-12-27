@@ -257,3 +257,39 @@ sob a carga alta sustentada das frentes paralelas
 medido duas vezes — a suíte é verde na árvore real
 com a máquina quieta. A dívida está registrada no
 ticket #25, com o critério de aceite dela.
+
+### Fechamento da dívida (#25) — desenho
+
+O arquivo foi reescrito pelo #39 (driver
+conteinerizado): a dívida segue o código atual, que
+tem 71 mutantes. O fechamento avalia as duas
+linhas: a rápida, com testes de unidade no próprio
+arquivo pras funções puras e pro estado não
+provisionado do driver (incluindo a extração do
+sorteio das quatro portas de `subir_instancia` pra
+`sortear_portas()`, sem mudar comportamento), e a
+lenta, com a mesma lista avaliada contra a rodada
+real de `tests/burburinho.rs`. O que escapar das
+duas fica nomeado no laudo do #25, um a um.
+
+### Fechamento da dívida (#25) — resultado
+
+Medido em 2026-12-27: 73 mutantes do arquivo
+atual — **57 pegos** (2 deles por timeout: o
+sorteio de portas com porta fixa 0/1, laço
+infinito), **11 inviáveis** e **5 escapados
+nomeados**: a guarda de sucesso do build em
+`preparar_artefato` (inalcançável com o cache do
+artefato quente — só dispara em cache frio com
+build falhando); o `<`→`<=` de `sortear_portas`
+(sorteia uma quinta porta e devolve quatro: o
+contrato observável não muda); o `&&`→`||` da
+repetição por trava de `criar_conta_cli` (só
+observável com o `user add` recusando por lock,
+que as rodadas não produzem de forma
+determinística); e o par do prazo de espera das
+portas em `subir_instancia` (`+`→`-` e `>`→`>=`):
+o laço testa a conexão antes do prazo, e as
+portas abrem nas primeiras sondas em toda rodada
+medida — o prazo só decide no caminho de falha.
+A suíte completa passou inteira na mesma janela.
