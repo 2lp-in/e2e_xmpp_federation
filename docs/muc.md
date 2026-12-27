@@ -58,6 +58,63 @@ e nasce em ticket próprio quando houver harness
 multidomain. Nenhuma célula s2s de MUC é fabricada
 sem esse chão.
 
+## A medição de MUC4–MUC8 (ticket #56)
+
+O degrau 4 pousou inteiro no Burburinho: #75–#79
+mergeados e o aceite dele (#80, nove cenários em
+`docs/aceite-muc.md` do repo dele) fechado na main
+`f9d22e2f30cd98affda679b48dea41b2ef3e093d`. Este
+ciclo mede as cinco linhas que estrearam aguardando,
+calibradas por aquele roteiro — cenário caixa-preta
+próprio por linha, sem copiar a suíte interna dele:
+
+- **MUC4** (cenário 3 dele, `conversa-de-grupo`):
+  alice e bob ocupam a sala; a fala de grupo da alice
+  reflete pros dois com `from` = `sala/alice`; o bob
+  sai, a alice fala de novo, o bob volta e recebe o
+  histórico ao entrar — as falas em ordem, cada uma
+  com `<delay>` do instante original.
+- **MUC5** (cenário 4, `moderacao-afiliacoes-e-papeis`):
+  na sala só de membros, o bob sem vínculo é recusado
+  (`registration-required`); concedido `member` pelo
+  `muc#admin`, ele entra como membro; a participante
+  sem privilégio que tenta expulsar recebe
+  `forbidden`; a dona expulsa o bob pelo `muc#admin`
+  (papel `none` por nick) e ele recebe a saída com o
+  código `307` — e volta a entrar, porque kick não é
+  ban.
+- **MUC6** (cenário 5, `convites-mediado-direto-e-recusa`):
+  o convite mediado chega ao bob como mensagem da
+  sala nomeando quem convidou; a recusa dele volta à
+  alice pela sala nomeando quem recusou; convidado de
+  novo pra sala só de membros, o convite mediado
+  destrava a entrada dele como membro; o convite
+  direto chega pelo 1:1 com o `<x
+  xmlns='jabber:x:conference'>` intacto.
+- **MUC7** (cenário 6, `arquivo-da-sala-mam`): as
+  falas de grupo da sala são consultadas pelo MAM
+  endereçado à sala — a ocupante recebe os
+  `<result>` em ordem com `<forwarded>`/`<delay>` e
+  o `<fin>` com a contagem; quem saiu da sala recebe
+  `forbidden` sem conteúdo.
+- **MUC8** (cenário 7, `occupant-id-estavel-e-opaco`):
+  o `<occupant-id>` da presença da alice é igual ao
+  da reflexão da fala dela, difere do do bob e do
+  dela noutra sala, e se repete quando ela volta com
+  outro recurso e outro nick — estável por (sala,
+  conta), opaco (64 hex, sem JID legível).
+
+Os métodos novos do agente validador entram no
+padrão dos existentes: fala de grupo e espera de
+reflexão/histórico, entrada com erro esperado e com
+senha, configuração genérica pelo formulário do
+dono, atos do `muc#admin`, convites mediado/direto e
+recusa, consulta MAM endereçada à sala e leitura do
+`occupant-id` de uma stanza. Divergência medida no
+Burburinho vira ticket no repo dele; aqui a célula
+vira divergência nomeada apontando pra ele — nunca
+conserto neste repo nem célula forçada.
+
 ## Como uma linha aguardando vira medição
 
 O ticket de origem fecha no Burburinho → o passo da
