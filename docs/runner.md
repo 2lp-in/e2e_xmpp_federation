@@ -169,3 +169,21 @@ A mutação do diff foi avaliada na fatia
 `rodada/mod.rs` + `rodada/contrato.rs`; o restante
 (binário e roteiros) e os escapados nomeados moram no
 ticket #28. A primeira rodada nesta régua é o #11.
+
+## Fechamento da dívida (#28) — desenho
+
+As fatias que faltavam, por linha: o contrato da
+rodada ganha dublês de um defeito só sobre o
+`DriverFalso` dirigindo `executar_contrato`
+(`tests/rodada_contrato_falhas.rs`) — segundo
+provisionar que aceita ou erra com o código errado,
+duplicar que aceita, prova incompleta, endereços
+vivos pós-desmontagem, instantes iguais nos logs,
+disco sem domínio com e sem `identity`; o binário
+ganha o algoritmo de data como função pura
+`de_epoch` com épocas conhecidas e testes de
+processo pros caminhos de `main`
+(`tests/runner_processo.rs`); e os roteiros c2s/s2s
+são avaliados na linha lenta contra
+`tests/burburinho.rs`, em shards. O resultado fica
+no fim desta seção quando o ciclo fechar.
