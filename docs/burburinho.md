@@ -271,3 +271,25 @@ sorteio das quatro portas de `subir_instancia` pra
 lenta, com a mesma lista avaliada contra a rodada
 real de `tests/burburinho.rs`. O que escapar das
 duas fica nomeado no laudo do #25, um a um.
+
+### Fechamento da dívida (#25) — resultado
+
+Medido em 2026-12-27: 73 mutantes do arquivo
+atual — **57 pegos** (2 deles por timeout: o
+sorteio de portas com porta fixa 0/1, laço
+infinito), **11 inviáveis** e **5 escapados
+nomeados**: a guarda de sucesso do build em
+`preparar_artefato` (inalcançável com o cache do
+artefato quente — só dispara em cache frio com
+build falhando); o `<`→`<=` de `sortear_portas`
+(sorteia uma quinta porta e devolve quatro: o
+contrato observável não muda); o `&&`→`||` da
+repetição por trava de `criar_conta_cli` (só
+observável com o `user add` recusando por lock,
+que as rodadas não produzem de forma
+determinística); e o par do prazo de espera das
+portas em `subir_instancia` (`+`→`-` e `>`→`>=`):
+o laço testa a conexão antes do prazo, e as
+portas abrem nas primeiras sondas em toda rodada
+medida — o prazo só decide no caminho de falha.
+A suíte completa passou inteira na mesma janela.
