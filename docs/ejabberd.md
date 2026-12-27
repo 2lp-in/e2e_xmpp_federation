@@ -161,6 +161,31 @@ lenta (`tests/ejabberd.rs` inteiro, em shards, com
 #28), e a fatia de `rodada/mod.rs` nas linhas
 rápidas. As fatias de `rodada/c2s.rs` e
 `rodada/s2s.rs` do diff do #7 foram cobertas pela
-avaliação integral dos dois arquivos no #28. O
-resultado fica no fim desta seção quando o ciclo
-fechar.
+avaliação integral dos dois arquivos no #28.
+
+**Resultado (fechamento do #46).**
+`src/ejabberd.rs` — 62 mutantes: 46 pegos (linhas
+de unidade e lenta somadas; os de construção e de
+TLS que a ferramenta classifica como timeout são
+detecções por não-terminação), 13 inviáveis e 3
+nomeados: `conferir_imagem → Ok(())` (pular a
+conferência só é observável com uma imagem de
+rótulo errado; a bancada só tem a certa — as outras
+três formas da guarda, incluindo `→true` e
+`==`→`!=`, morreram na linha lenta), o `<`→`<=` do
+sorteio de portas em `subir_instancia` (sorteia a
+quinta porta e o contrato observável — quatro
+distintas — não muda) e o `>`→`==` do prazo de
+espera das portas (a igualdade de instantes nunca
+ocorre; o laço conecta antes de consultar o prazo,
+e os irmãos `>→<` e `>→>=` morreram). A unidade
+nova do arquivo (pem byte a byte, porta ligável,
+logs enumerados, rabo do log) matou 8 que a linha
+rápida do #7 não alcançava.
+`src/rodada/mod.rs` — 57 mutantes: 48 pegos (três
+deles provados à mão depois de a ferramenta os
+classificar como timeout sob carga), 9 inviáveis,
+0 nomeados; o arquivo ganhou a primeira suíte de
+unidade dele (rótulos, detalhes, nomes, primeira
+falha, código de saída, teto exato da repetição,
+parada do roteiro, placar e o detalhe no pacote).
