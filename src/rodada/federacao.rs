@@ -413,3 +413,109 @@ pub fn le() -> TrilhaResultado {
         false,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn cfg() -> ConfigConexao {
+        cfg_agente(5222, Vec::new(), BETA, "carol", "celular", 1)
+    }
+
+    /// Roteiro de conexão: consome os resultados um a
+    /// um e conta as chamadas — o dublê determinístico
+    /// da guarda de repetição (família (c) do #30).
+    fn roteiro(
+        resultados: Vec<Result<(), String>>,
+    ) -> (
+        impl FnMut(&ConfigConexao) -> Result<(), String>,
+        std::rc::Rc<RefCell<usize>>,
+    ) {
+        let chamadas = std::rc::Rc::new(RefCell::new(0));
+        let contagem = chamadas.clone();
+        let mut fila = resultados.into_iter();
+        let conectar = move |_: &ConfigConexao| {
+            *contagem.borrow_mut() += 1;
+            fila.next().expect("roteiro esgotado")
+        };
+        (conectar, chamadas)
+    }
+
+    #[test]
+    fn repeticao_so_no_handshake_ate_o_sucesso() {
+        let (conectar, chamadas) = roteiro(vec![
+            Err("handshake TLS falhou: EOF".to_string()),
+            Err("handshake TLS falhou: EOF".to_string()),
+            Ok(()),
+        ]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(*chamadas.borrow(), 3);
+    }
+
+    #[test]
+    fn erro_de_outra_natureza_aborta_na_primeira() {
+        let (conectar, chamadas) = roteiro(vec![
+            Err("autenticação recusada".to_string()),
+            Ok(()),
+        ]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        let erro = r.expect_err("erro de outra natureza não repete");
+        assert!(erro.contains("tentativa 1"), "{erro}");
+        assert!(erro.contains("carol"), "{erro}");
+        assert_eq!(*chamadas.borrow(), 1);
+    }
+
+    #[test]
+    fn handshake_persistente_para_em_cinco_tentativas() {
+        let (conectar, chamadas) = roteiro(vec![
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Err("handshake TLS falhou".to_string()),
+            Ok(()),
+        ]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        let erro = r.expect_err("cinco falhas seguidas desistem");
+        assert!(erro.contains("tentativa 5"), "{erro}");
+        assert_eq!(*chamadas.borrow(), 5);
+    }
+
+    #[test]
+    fn sucesso_imediato_nao_repete() {
+        let (conectar, chamadas) = roteiro(vec![Ok(())]);
+        let r = conectar_com_repeticao(&cfg(), conectar);
+        assert!(r.is_ok(), "{r:?}");
+        assert_eq!(*chamadas.borrow(), 1);
+    }
+
+    #[test]
+    fn linha_de_caminho_casa_um_ou_outro_termo() {
+        // Família (d) do #30: um termo por vez basta.
+        assert!(linha_de_caminho("s2sout: EXTERNAL authentication"));
+        assert!(linha_de_caminho("authenticated as alfa.test"));
+        assert!(linha_de_caminho("External Authenticated"));
+        assert!(!linha_de_caminho("stream opened"));
+        assert!(!linha_de_caminho(""));
+    }
+
+    #[test]
+    fn provas_completas_exige_as_duas() {
+        let completa = ProvaDesmontagem {
+            processo_ausente: true,
+            portas_livres: true,
+            diretorio_removido: true,
+        };
+        let incompleta = ProvaDesmontagem {
+            processo_ausente: true,
+            portas_livres: false,
+            diretorio_removido: true,
+        };
+        assert!(provas_completas(&completa, &completa));
+        assert!(!provas_completas(&completa, &incompleta));
+        assert!(!provas_completas(&incompleta, &completa));
+        assert!(!provas_completas(&incompleta, &incompleta));
+    }
+}
