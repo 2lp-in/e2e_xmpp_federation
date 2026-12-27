@@ -953,7 +953,14 @@ impl EstadoOpenfire {
             usuario,
             recurso,
             sm,
-            10,
+            // 30 s, não os 10 s das irmãs: a JVM sob a
+            // contenção desta VM estourou os 10 s duas
+            // vezes na validação do ticket #8 (a prova de
+            // vermelho do cccp e a rodada de estreia em
+            // release, as duas com a máquina quente de
+            // compilar), sempre em espera do agente —
+            // a mesma família de calibração do #7.
+            30,
         )
     }
 }

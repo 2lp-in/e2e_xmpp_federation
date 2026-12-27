@@ -1,0 +1,88 @@
+1 2026.12.27 01:36:44.418 [32mINFO [m [main]: org.jivesoftware.openfire.XMPPServer - Registering shutdown hook (standalone mode)
+2 2026.12.27 01:36:46.307 [32mINFO [m [main]: org.jivesoftware.util.JiveGlobals - New installation detected: Blowfish KDF set to PBKDF2-HMAC-SHA512
+3 2026.12.27 01:36:46.408 [32mINFO [m [main]: org.jivesoftware.util.cache.ConsistencyMonitor - Applying configuration for cache consistency check. Enabled: false
+4 2026.12.27 01:36:46.519 [32mINFO [m [main]: org.jivesoftware.openfire.XMPPServer - Openfire 5.1.2 [Dec 27, 2026, 1:36:46 AM]
+5 2026.12.27 01:36:47.047 [33mWARN [m [PluginMonitorTask-1]: org.jivesoftware.openfire.container.AdminConsolePlugin - Admin console: CertificateStoreManager has not been initialized yet. HTTPS will be unavailable.
+6 2026.12.27 01:36:50.219 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Favicon
+7 2026.12.27 01:36:50.306 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.container.AdminConsolePlugin - Admin console listening at http://htch-runtime:41359
+8 2026.12.27 01:36:50.307 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.container.PluginManager - Successfully loaded plugin 'admin'.
+9 2026.12.27 01:36:50.945 [32mINFO [m [Jetty-QTP-AdminConsole-38]: org.jivesoftware.util.JiveGlobals - Generated new Blowfish salt for PBKDF2 key derivation
+10 2026.12.27 01:36:52.867 [32mINFO [m [Jetty-QTP-AdminConsole-34]: org.jivesoftware.database.DbConnectionManager - Detected database: HSQL Database Engine 2.7.4 | Driver: HSQL Database Engine Driver 2.7
+11 2026.12.27 01:36:52.875 [32mINFO [m [Jetty-QTP-AdminConsole-34]: org.jivesoftware.database.SchemaManager - Missing database schema for openfire. Attempting to install...
+12 2026.12.27 01:36:53.008 [32mINFO [m [Jetty-QTP-AdminConsole-34]: org.jivesoftware.database.SchemaManager - Database update successful.
+13 2026.12.27 01:36:53.116 [32mINFO [m [Jetty-QTP-AdminConsole-35]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Locked Out Accounts
+14 2026.12.27 01:36:53.124 [32mINFO [m [Jetty-QTP-AdminConsole-35]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for User
+15 2026.12.27 01:36:53.124 [32mINFO [m [Jetty-QTP-AdminConsole-35]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Remote Users Existence
+16 2026.12.27 01:36:53.835 [32mINFO [m [Jetty-QTP-AdminConsole-35]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for DNS Records
+17 2026.12.27 01:36:54.864 [33mWARN [m [Thread-13]: org.jivesoftware.openfire.container.AdminConsolePlugin - Admin console: CertificateStoreManager has not been initialized yet. HTTPS will be unavailable.
+18 2026.12.27 01:36:55.311 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.container.AdminConsolePlugin - Admin console listening at http://alfa.test:41359
+19 2026.12.27 01:36:55.319 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Routing Servers Cache
+20 2026.12.27 01:36:55.319 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Routing Components Cache
+21 2026.12.27 01:36:55.320 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Routing Users Cache
+22 2026.12.27 01:36:55.320 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Routing User Sessions
+23 2026.12.27 01:36:55.323 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Roster
+24 2026.12.27 01:36:55.324 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for RosterItems
+25 2026.12.27 01:36:55.340 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Routing Result Listeners
+26 2026.12.27 01:36:55.341 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Multicast Service
+27 2026.12.27 01:36:55.344 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Offline Message Size
+28 2026.12.27 01:36:55.346 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for VCard
+29 2026.12.27 01:36:55.419 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Privacy Lists
+30 2026.12.27 01:36:55.421 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for File Transfer Cache
+31 2026.12.27 01:36:55.507 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Offline Presence Cache
+32 2026.12.27 01:36:55.507 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Last Activity Cache
+33 2026.12.27 01:36:55.508 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Components Sessions
+34 2026.12.27 01:36:55.508 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Connection Managers Sessions
+35 2026.12.27 01:36:55.508 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Incoming Server Session Info Cache
+36 2026.12.27 01:36:55.508 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Sessions by Hostname
+37 2026.12.27 01:36:55.508 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Client Session Info Cache
+38 2026.12.27 01:36:55.509 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Directed Presences
+39 2026.12.27 01:36:55.510 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created local-only cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for PEPServiceManager
+40 2026.12.27 01:36:55.512 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for File Transfer
+41 2026.12.27 01:36:55.516 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.pubsub.PubSubPersistenceProviderManager - Loading PubSub persistence provider: class org.jivesoftware.openfire.pubsub.CachingPubsubPersistenceProvider.
+42 2026.12.27 01:36:55.519 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Published Items
+43 2026.12.27 01:36:55.519 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.pubsub.CachingPubsubPersistenceProvider - Loading PubSub persistence provider to delegate to: class org.jivesoftware.openfire.pubsub.DefaultPubSubPersistenceProvider.
+44 2026.12.27 01:36:55.524 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Default Node Configurations
+45 2026.12.27 01:36:55.534 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Disco Server Features
+46 2026.12.27 01:36:55.552 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Disco Server Items
+47 2026.12.27 01:36:55.553 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Components
+48 2026.12.27 01:36:55.569 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created local-only cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Entity Capabilities
+49 2026.12.27 01:36:55.569 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created local-only cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Entity Capabilities Users
+50 2026.12.27 01:36:55.761 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Group
+51 2026.12.27 01:36:55.761 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Group Metadata Cache
+52 2026.12.27 01:36:55.764 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created local-only cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Group (Shared) Metadata Cache
+53 2026.12.27 01:36:55.773 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.pubsub.DefaultPubSubPersistenceProvider - No nodes found in pubsub for service pubsub
+54 2026.12.27 01:36:55.783 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.pubsub.PubSubModule - Publish-Subscribe domain: pubsub.alfa.test
+55 2026.12.27 01:36:55.795 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for MUC Service Pings Sent
+56 2026.12.27 01:36:55.798 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for MUC History
+57 2026.12.27 01:36:55.800 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for MUC Service 'conference' Rooms
+58 2026.12.27 01:36:55.802 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for MUC Service 'conference' Room Statistics
+59 2026.12.27 01:36:55.814 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.muc.spi.MultiUserChatServiceImpl - Rescheduling user idle task, recurring every PT20M
+60 2026.12.27 01:36:55.819 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.muc.spi.MultiUserChatServiceImpl - Multi User Chat domain: conference.alfa.test
+61 2026.12.27 01:36:55.820 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.muc.spi.MUCPersistenceManager - Loading rooms for chat service conference using 2 worker(s)
+62 2026.12.27 01:36:55.821 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.muc.spi.MUCPersistenceManager - Loaded 0 rooms for chat service conference in PT0.001150466S
+63 2026.12.27 01:36:56.720 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'ANONYMOUS' SASL mechanism.
+64 2026.12.27 01:36:56.721 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'PLAIN' SASL mechanism.
+65 2026.12.27 01:36:56.721 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'DIGEST-MD5' SASL mechanism.
+66 2026.12.27 01:36:56.721 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'CRAM-MD5' SASL mechanism.
+67 2026.12.27 01:36:56.721 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'SCRAM-SHA-1' SASL mechanism.
+68 2026.12.27 01:36:56.721 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'SCRAM-SHA-1-PLUS' SASL mechanism.
+69 2026.12.27 01:36:56.721 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'JIVE-SHAREDSECRET' SASL mechanism.
+70 2026.12.27 01:36:56.721 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'GSSAPI' SASL mechanism.
+71 2026.12.27 01:36:56.722 [32mINFO [m [Thread-13]: org.jivesoftware.openfire.net.SASLAuthentication - Support added for the 'EXTERNAL' SASL mechanism.
+72 2026.12.27 01:36:56.824 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Routing Failed Servers Cache
+73 2026.12.27 01:36:56.826 [32mINFO [m [Thread-13]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Remote Server Configurations
+74 2026.12.27 01:37:10.418 [32mINFO [m [PluginMonitorExec-2]: org.jivesoftware.openfire.container.PluginManager - Successfully loaded plugin 'search-1.8.0'.
+75 2026.12.27 01:37:10.420 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.container.PluginMonitor - Finished processing all plugins.
+76 2026.12.27 01:37:10.709 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.spi.ConnectionListener[socket_c2s] - Started.
+77 2026.12.27 01:37:10.716 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.spi.ConnectionListener[socket_c2s-directTLS] - Started.
+78 2026.12.27 01:37:10.719 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.spi.ConnectionListener[socket_s2s] - Started.
+79 2026.12.27 01:37:10.722 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.spi.ConnectionListener[socket_s2s-directTLS] - Started.
+80 2026.12.27 01:37:10.725 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.spi.ConnectionListener[component] - Started.
+81 2026.12.27 01:37:10.728 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.spi.ConnectionListener[component-directTLS] - Started.
+82 2026.12.27 01:37:10.760 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.spi.EncryptionArtifactFactory - Creating new SslContextFactory instance
+83 2026.12.27 01:37:10.847 [32mINFO [m [Jetty-QTP-AdminConsole-57]: org.jivesoftware.util.cache.CacheFactory - Created cache [org.jivesoftware.util.cache.DefaultLocalCacheStrategy] for Sequences
+84 2026.12.27 01:37:10.848 [33mWARN [m [Jetty-QTP-AdminConsole-57]: org.jivesoftware.database.SequenceManager - Autocreating jiveID row for type '25'
+85 2026.12.27 01:37:10.932 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.http.HttpSessionManager - Starting instance
+86 2026.12.27 01:37:11.031 [32mINFO [m [PluginMonitorTask-1]: org.jivesoftware.openfire.http.HttpBindManager - HTTP bind service started
+87 2026.12.27 01:37:13.368 [32mINFO [m [pep-worker-2]: org.jivesoftware.openfire.pubsub.DefaultPubSubPersistenceProvider - No nodes found in pubsub for service alice@alfa.test
+88 2026.12.27 01:37:13.512 [32mINFO [m [pep-worker-1]: org.jivesoftware.openfire.pubsub.DefaultPubSubPersistenceProvider - No nodes found in pubsub for service bob@alfa.test
