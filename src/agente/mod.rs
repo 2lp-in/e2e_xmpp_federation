@@ -940,32 +940,6 @@ impl Agente {
         Ok(el)
     }
 
-    /// Entra numa sala apresentando a senha dela no
-    /// `<x>` de entrada (`<password>`), quando há.
-    pub fn entrar_sala_com_senha(
-        &mut self,
-        sala: &str,
-        apelido: &str,
-        senha: Option<&str>,
-    ) -> Result<String, ErroAgente> {
-        let ocupante = format!("{sala}/{apelido}");
-        let password = senha
-            .map(|s| format!("<password>{}</password>", escapar(s)))
-            .unwrap_or_default();
-        self.enviar_bruto(
-            &format!(
-                "<presence to='{ocupante}'><x xmlns='http://jabber.org/protocol/muc'>{password}</x></presence>"
-            ),
-            "MUC2",
-        )?;
-        self.esperar_elemento("MUC2", |el| {
-            el.contains("<presence")
-                && atributo(el, "from").as_deref() == Some(ocupante.as_str())
-                && atributo(el, "type").is_none()
-                && el.contains("http://jabber.org/protocol/muc#user")
-        })
-    }
-
     /// Tenta entrar numa sala e devolve a stanza que
     /// decide a tentativa — a autopresença de sucesso
     /// ou a presença de erro da porta (sala só de

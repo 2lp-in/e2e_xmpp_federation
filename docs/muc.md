@@ -119,14 +119,58 @@ próprio por linha, sem copiar a suíte interna dele:
 
 Os métodos novos do agente validador entram no
 padrão dos existentes: fala de grupo e espera de
-reflexão/histórico, entrada com erro esperado e com
-senha, configuração genérica pelo formulário do
-dono, atos do `muc#admin`, convites mediado/direto e
-recusa, consulta MAM endereçada à sala e leitura do
+reflexão/histórico, entrada com erro esperado,
+configuração genérica pelo formulário do dono, atos
+do `muc#admin`, convites mediado/direto e recusa,
+consulta MAM endereçada à sala e leitura do
 `occupant-id` de uma stanza. Divergência medida no
 Burburinho vira ticket no repo dele; aqui a célula
 vira divergência nomeada apontando pra ele — nunca
 conserto neste repo nem célula forçada.
+
+## Mutação do diff (ciclo #56, fase 7)
+
+Campanha com `cargo-mutants` à mão sobre o diff
+contra a `main` (`--in-diff`, testes `--lib --test
+muc`, `TMPDIR` em disco de RAM), em três rodadas —
+a primeira interrompida pelo ambiente aos 53
+mutantes e retomada por fatias até cobrir o diff
+inteiro: **110 mutantes — 86 mortos, 20 escapados
+nomeados abaixo, 4 inviáveis**. Os inviáveis:
+`Default::default()` pra `TrilhaResultado` e pra
+`ArquivoMam` (nenhum dos dois implementa `Default`,
+E0277) e a troca `+`→`*` no cálculo do prazo do MAM
+de sala, que não compila no contexto.
+
+Os 20 escapados, um a um:
+
+- **Afrouxamento `&&`→`||` (e um `==`→`!=`) nos
+  predicados de espera do agente** (16: em
+  `esperar_grupo` ×3, `esperar_historico` ×2,
+  `administrar` ×1, `esperar_convite_mediado` ×1,
+  `esperar_convite_direto` ×2,
+  `consultar_arquivo_sala` ×3 — dois de conjunção e
+  o `>`→`>=` do prazo —, e `entrar_sala_com_senha`
+  ×4): nos fluxos medidos
+  nenhuma stanza concorrente casa parcialmente com
+  o predicado (remetente ou corpo isolados), e quem
+  chama reconfere o conteúdo devolvido — remetente,
+  corpo, `<delay>`, código de moderação — antes de
+  dar a célula por passada. Um 17º mutante desta
+  classe (`esperar_convite_mediado`, linha do
+  `from`) escapou na primeira rodada e **morreu**
+  na terceira: fronteira de tempo, não de lógica.
+- **Guardas compostas `||`→`&&` em `muc.rs`** (4:
+  a conferência do histórico ao entrar e três
+  ramos da conferência do arquivo da sala): as
+  guardas só são exercidas no caminho de sucesso —
+  não há fluxo negativo que injete histórico ou
+  arquivo errado pra elas morderem.
+- A campanha expôs um método sem cenário:
+  `entrar_sala_com_senha` nasceu na spec e nenhum
+  cenário o usou (a entrada com senha ficou fora
+  do recorte medido). Ele **saiu** nesta fase —
+  superfície sem exercício não fica.
 
 ## Como uma linha aguardando vira medição
 
