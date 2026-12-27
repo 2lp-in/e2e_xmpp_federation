@@ -1174,11 +1174,91 @@ impl OpenfireDriver {
 #[cfg(test)]
 mod testes {
     use super::{
-        FonteCa, ambiente, campo, caminho_da_url, campos_ocultos, codificar_form, deschuncar,
-        imagem_openfire, montagens, texto_openfire_xml, texto_preparo, url_codificar,
+        FonteCa, ambiente, campo, caminho_da_url, campos_ocultos, codificar_form, conferir_imagem,
+        deschuncar, imagem_openfire, montagens, texto_openfire_xml, texto_preparo, url_codificar,
     };
     use crate::peer::cert::CaBancada;
     use std::path::{Path, PathBuf};
+
+    /// A conferência da imagem fala com o runtime pela
+    /// variável `E2E_PODMAN_BIN`: os testes apontam pra
+    /// um runtime falso e restauram no fim, serializados
+    /// pelo cadeado da crate (o ambiente é global ao
+    /// processo) — o molde dos testes de imagem do
+    /// Prosody.
+    use crate::conteiner::CADEADO_TESTES as CADEADO;
+
+    // SAFETY: serializados pelo CADEADO; cada caso
+    // restaura o ambiente no fim.
+    unsafe fn definir_podman(caminho: &Path) {
+        unsafe { std::env::set_var("E2E_PODMAN_BIN", caminho) }
+    }
+
+    // SAFETY: idem `definir_podman`.
+    unsafe fn limpar_podman() {
+        unsafe { std::env::remove_var("E2E_PODMAN_BIN") }
+    }
+
+    fn podman_falso(corpo: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "e2e-openfire-img-{}-{}",
+            std::process::id(),
+            corpo.len()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir do falso");
+        let bin = dir.join("podman-falso");
+        std::fs::write(&bin, format!("#!/bin/sh\n{corpo}\n")).expect("falso");
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("permissão");
+        bin
+    }
+
+    #[test]
+    fn conferir_imagem_aceita_os_rotulos_do_pino() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let bin = podman_falso(
+            "if [ \"$2\" = \"exists\" ]; then exit 0; fi\n\
+             case \"$4\" in\n\
+             *versao-pacote*) echo 5.1.2 ;;\n\
+             *versao-jre*) echo 21.0.13.1+2-1~24.04.1 ;;\n\
+             esac",
+        );
+        unsafe { definir_podman(&bin) };
+        let r = conferir_imagem();
+        unsafe { limpar_podman() };
+        assert!(r.is_ok(), "rótulos do pino conferem: {r:?}");
+    }
+
+    #[test]
+    fn conferir_imagem_recusa_versao_diferente() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let bin = podman_falso(
+            "if [ \"$2\" = \"exists\" ]; then exit 0; fi\n\
+             case \"$4\" in\n\
+             *versao-pacote*) echo 9.9.9 ;;\n\
+             *versao-jre*) echo 21.0.13.1+2-1~24.04.1 ;;\n\
+             esac",
+        );
+        unsafe { definir_podman(&bin) };
+        let r = conferir_imagem();
+        unsafe { limpar_podman() };
+        let e = r.expect_err("versão diferente do pino é recusa");
+        assert!(
+            format!("{e:?}").contains("9.9.9"),
+            "a evidência nomeia a versão achada: {e:?}"
+        );
+    }
+
+    #[test]
+    fn conferir_imagem_recusa_imagem_ausente() {
+        let _g = CADEADO.lock().expect("cadeado");
+        let bin = podman_falso("exit 1");
+        unsafe { definir_podman(&bin) };
+        let r = conferir_imagem();
+        unsafe { limpar_podman() };
+        assert!(r.is_err(), "sem imagem não há provisionamento: {r:?}");
+    }
 
     #[test]
     fn imagem_do_pino_e_o_nome_registrado() {
