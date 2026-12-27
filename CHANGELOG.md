@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Fechamento da dívida de mutação do #7 (ticket
+  #46): `src/ejabberd.rs` avaliado nas linhas de
+  unidade e lenta (62 mutantes: 46 pegos, 13
+  inviáveis, 3 nomeados — a conferência de imagem
+  pulada, a quinta porta do sorteio e a igualdade
+  do prazo de espera), com unidade nova no arquivo
+  (pem, porta, logs); e `src/rodada/mod.rs` nas
+  linhas rápidas (57: 48 pegos, 9 inviáveis, 0
+  nomeados), com a primeira suíte de unidade do
+  arquivo. As fatias de roteiro do diff do #7
+  estavam cobertas pela avaliação integral do #28.
+  Resultado permanente em `docs/ejabberd.md`.
 - Fechamento da dívida de mutação do #10 (ticket
   #28): 204 mutantes avaliados nas quatro fatias
   que faltavam — `rodada/contrato.rs` (26: 23 pegos,
