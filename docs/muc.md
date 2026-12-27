@@ -25,16 +25,26 @@ do SUT é `conference.<domínio>` — endereço que o
 próprio burburinho#72 fixou.
 
 A versão do SUT desta trilha é o commit do degrau 4
-(`c2f3d02…`, a main do Burburinho com #72–#74
-mergeados), aplicado pela sobreposição que o driver
-já oferece (`E2E_BURBURINHO_COMMIT`) só durante o
-provisionamento da trilha. O pino global do driver é
-anterior ao degrau — nele as salas nem existem — e
-segue valendo pras outras trilhas: cada trilha mede
-a versão que o seu placar declara, e a régua antiga
-não muda em silêncio.
+completo (`f9d22e2f30cd98affda679b48dea41b2ef3e093d`,
+a main do Burburinho com #72–#79 mergeados e o
+aceite #80 fechado), aplicado pela sobreposição que
+o driver já oferece (`E2E_BURBURINHO_COMMIT`) só
+durante o provisionamento da trilha. O pino global
+do driver é anterior ao degrau — nele as salas nem
+existem — e segue valendo pras outras trilhas: cada
+trilha mede a versão que o seu placar declara, e a
+régua antiga não muda em silêncio.
 
-## O estado de estreia, conferido na fonte
+## O estado atual (2026-12-27, ticket #56)
+
+As oito linhas são medidas no fio: MUC1–MUC8 em
+`passa` na rodada `2026-12-27-muc-degrau4` (pacote
+em `docs/sessions/`), contra o commit do degrau 4
+completo declarado acima. Nenhuma divergência foi
+medida nesta rodada — nenhum ticket nasceu no repo
+do Burburinho por causa dela.
+
+## O estado de estreia, conferido na fonte (registro histórico)
 
 Em 2026-12-26: burburinho#72, #73 e #74 **fechados e
 mergeados** — MUC1, MUC2 e MUC3 são medidos no fio
@@ -44,7 +54,10 @@ gate nomeado no seu ticket de origem. O roteiro de
 aceite do degrau (burburinho#80) segue aberto; quando
 ele pousar, migra pra cá como cenário caixa-preta
 pela regra vigente dos roteiros de aceite, e o placar
-desta trilha vira a régua dele.
+desta trilha vira a régua dele. *(Registro da
+estreia, mantido como histórico: o degrau pousou, o
+aceite #80 fechou e a migração aconteceu no ticket
+#56 — o estado vigente é o da seção anterior.)*
 
 ## A leitura s2s de MUC — desenho, não medição
 
