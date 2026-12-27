@@ -61,7 +61,7 @@ fn rodada(driver: Box<dyn Driver>, divergencia: Option<&'static str>) -> TrilhaR
     )
 }
 
-fn resultado(t: &TrilhaResultado, item: &str) -> &Resultado {
+fn resultado<'a>(t: &'a TrilhaResultado, item: &str) -> &'a Resultado {
     &t.celula(item)
         .unwrap_or_else(|| panic!("sem célula do item {item}"))
         .resultado

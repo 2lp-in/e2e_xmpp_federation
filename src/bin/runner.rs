@@ -36,8 +36,14 @@ fn hoje_e_id() -> (String, String) {
     let agora = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
-    let dias = (agora.as_secs() / 86_400) as i64;
-    let segundos = agora.as_secs() % 86_400;
+    de_epoch(agora.as_secs())
+}
+
+/// Segundos desde a época Unix → (data, id) em UTC.
+/// Pura: é a metade testável de `hoje_e_id`.
+fn de_epoch(total_segundos: u64) -> (String, String) {
+    let dias = (total_segundos / 86_400) as i64;
+    let segundos = total_segundos % 86_400;
     let z = dias + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;
