@@ -1,13 +1,16 @@
-//! Aceite do ticket #13: o Sereno como sistema sob
-//! teste. A sonda mede o artefato no commit pinado
-//! (o esqueleto do Dia Zero: banner e saída, sem
-//! daemon nem escuta) e a trilha via Sereno passa a
-//! ser executada — Prosody descartável sobe, a sonda
-//! roda, a desmontagem é provada — com as células em
+//! Aceite do ticket #13, atualizado pela remedição
+//! do #55: o Sereno como sistema sob teste. A sonda
+//! mede o artefato no commit pinado (o merge do
+//! sereno#17: store e transporte entregues como
+//! módulos, mas o binário só exercita o boot do
+//! store — banner e saída, sem daemon nem escuta) e
+//! a trilha via Sereno passa a ser executada —
+//! Prosody descartável sobe, a sonda roda, a
+//! desmontagem é provada — com as células em
 //! `aguardando SUT` sustentadas pela evidência
-//! medida, gates sereno#8 (store) e sereno#9
-//! (transporte) nomeados. O desenho mora em
-//! `docs/sereno.md`.
+//! medida e o gate atual nomeado: falta o serviço
+//! montado (API e sessão), sem ticket no repo do
+//! Sereno. O desenho mora em `docs/sereno.md`.
 
 use e2e_xmpp_federation::rodada::matriz::consolidar_matriz;
 use e2e_xmpp_federation::rodada::{Resultado, Trilha, escrever_pacote, executar_rodada};
@@ -26,16 +29,17 @@ fn sonda_mede_o_sereno_no_commit_pinado() {
     let _trava = trava();
     let artefato = preparar_artefato().expect("artefato do sereno");
     assert!(
-        artefato.commit.starts_with("c1eba58ce8a7"),
+        artefato.commit.starts_with("d23417a47a5c"),
         "commit fora do pino: {}",
         artefato.commit
     );
     let sonda = SondaSereno::subir(&artefato).expect("a sonda sobe o artefato");
     let rel = sonda.relatorio();
-    // O esqueleto do Dia Zero, medido: apresenta o
-    // banner, sai sozinho com código 0 e não abre
-    // escuta nenhuma — não há daemon pra segurar
-    // sessão ainda.
+    // O binário do commit atual, medido: apresenta
+    // o banner do boot do store, sai sozinho com
+    // código 0 e não abre escuta nenhuma — o serviço
+    // (API e sessão) ainda não foi montado, então
+    // não há daemon pra segurar sessão.
     assert!(
         rel.banner.contains("sereno"),
         "banner sem o nome do SUT: {}",
@@ -73,6 +77,16 @@ fn trilha_via_sereno_executa_e_mede_o_aguardando() {
                 assert!(
                     detalhe.contains("sereno#8") && detalhe.contains("sereno#9"),
                     "{f}: gates do SUT não nomeados: {detalhe}"
+                );
+                assert!(
+                    detalhe.contains("fechados")
+                        && detalhe.contains("serviço montado")
+                        && detalhe.contains("não tem ticket"),
+                    "{f}: o gate atual (serviço sem ticket) não está nomeado: {detalhe}"
+                );
+                assert!(
+                    !detalhe.contains("sem o transporte") && !detalhe.contains("sem o store"),
+                    "{f}: detalhe velho, dos gates abertos: {detalhe}"
                 );
                 assert!(
                     !c.evidencia.is_empty(),
@@ -245,7 +259,7 @@ fn preparo_frio_do_sereno_constroi_do_zero() {
     unsafe { std::env::remove_var("XDG_CACHE_HOME") };
     let artefato = artefato.expect("o preparo frio");
     assert!(artefato.binario.exists(), "{}", artefato.binario.display());
-    assert!(artefato.commit.starts_with("c1eba58ce8a7"));
+    assert!(artefato.commit.starts_with("d23417a47a5c"));
     // E o segundo preparo, já quente, devolve o
     // mesmo artefato sem reconstruir.
     unsafe { std::env::set_var("XDG_CACHE_HOME", &d) };
@@ -262,17 +276,18 @@ fn preparo_do_sereno_respeita_a_sobreposicao_do_commit() {
     // A sobreposição E2E_SERENO_COMMIT é o caminho
     // que nenhum outro teste anda: sem ela, a guarda
     // do filtro (o `!` de string vazia) é invisível.
-    // O commit alvo é o pai do pino na main do
-    // Sereno — existe no clone e constrói igual.
+    // O commit alvo é o head da branch do transporte
+    // que o merge do pino (sereno#17) integrou —
+    // existe no clone e constrói igual.
     // SAFETY: a trava serializa o binário e a
     // variável é removida logo depois, como no
     // preparo frio.
-    unsafe { std::env::set_var("E2E_SERENO_COMMIT", "7da621d") };
+    unsafe { std::env::set_var("E2E_SERENO_COMMIT", "fb3698e") };
     let artefato = preparar_artefato();
     unsafe { std::env::remove_var("E2E_SERENO_COMMIT") };
     let artefato = artefato.expect("o preparo com sobreposição");
     assert_eq!(
-        artefato.commit, "7da621d",
+        artefato.commit, "fb3698e",
         "a sobreposição foi ignorada: {}",
         artefato.commit
     );
