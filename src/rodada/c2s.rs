@@ -1149,8 +1149,7 @@ pub fn openfire() -> TrilhaResultado {
                               cópia pro segundo recurso não existe no caminho do bare"
                         .to_string(),
                 },
-                "controle positivo ok; carbon do JID bare ausente no prazo do agente"
-                    .to_string(),
+                "controle positivo ok; carbon do JID bare ausente no prazo do agente".to_string(),
             )),
         }
     });

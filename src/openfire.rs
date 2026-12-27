@@ -327,13 +327,13 @@ impl ClienteHttp {
         let mut corpo_form = corpo_form.map(|c| c.to_string());
         for _ in 0..10 {
             let r = self.pedir_uma_vez(&metodo, &caminho, corpo_form.as_deref())?;
-            if matches!(r.status, 301 | 302 | 303) {
-                if let Some(destino) = r.cabecalho("location") {
-                    caminho = caminho_da_url(&destino, self.porta);
-                    metodo = "GET".to_string();
-                    corpo_form = None;
-                    continue;
-                }
+            if matches!(r.status, 301..=303)
+                && let Some(destino) = r.cabecalho("location")
+            {
+                caminho = caminho_da_url(&destino, self.porta);
+                metodo = "GET".to_string();
+                corpo_form = None;
+                continue;
             }
             return Ok(RespostaHttp {
                 status: r.status,
@@ -524,7 +524,11 @@ fn executar_setup(
     let csrf = campo(&r.corpo, "csrf").unwrap_or_default();
     let r = http.post_form(
         "/setup/setup-profile-settings.jsp",
-        &form(&[("mode", "default"), ("csrf", &csrf), ("continue", "Continue")]),
+        &form(&[
+            ("mode", "default"),
+            ("csrf", &csrf),
+            ("continue", "Continue"),
+        ]),
     )?;
     // 5. A conta admin: o campo `password` (a senha
     // atual, `admin` de fábrica) é hidden e sem ele o
@@ -574,11 +578,7 @@ fn entrar_console(http: &mut ClienteHttp, senha: &str) -> Result<(), String> {
 /// na sessão já aberta. Devolve `Ok(true)` se a conta
 /// nasceu, `Ok(false)` se o console respondeu que ela
 /// já existe — quem traduz pra `ERR_CONTA` é o driver.
-fn criar_conta_console(
-    http: &mut ClienteHttp,
-    usuario: &str,
-    senha: &str,
-) -> Result<bool, String> {
+fn criar_conta_console(http: &mut ClienteHttp, usuario: &str, senha: &str) -> Result<bool, String> {
     let r = http.get("/user-create.jsp")?;
     let csrf = campo(&r.corpo, "csrf").unwrap_or_default();
     let r = http.get_form(
@@ -1007,7 +1007,14 @@ impl OpenfireDriver {
             it.next().unwrap(),
             it.next().unwrap(),
         ];
-        let [p_admin, p_admin_segura, p_c2s, p_direta, p_s2s, p_s2s_direta] = portas;
+        let [
+            p_admin,
+            p_admin_segura,
+            p_c2s,
+            p_direta,
+            p_s2s,
+            p_s2s_direta,
+        ] = portas;
 
         // O preparo roda num contêiner irmão descartável
         // com as ferramentas da própria imagem (keytool
@@ -1174,7 +1181,7 @@ impl OpenfireDriver {
 #[cfg(test)]
 mod testes {
     use super::{
-        FonteCa, ambiente, campo, caminho_da_url, campos_ocultos, codificar_form, conferir_imagem,
+        FonteCa, ambiente, caminho_da_url, campo, campos_ocultos, codificar_form, conferir_imagem,
         deschuncar, imagem_openfire, montagens, texto_openfire_xml, texto_preparo, url_codificar,
     };
     use crate::peer::cert::CaBancada;
@@ -1301,7 +1308,10 @@ mod testes {
         assert!(t.contains("-deststoretype JKS"), "{t}");
         assert!(t.contains("-storetype PKCS12"), "{t}");
         assert!(t.contains("-name \"alfa.test\""), "{t}");
-        assert!(t.contains("/usr/lib/jvm/java-21-openjdk-amd64/bin/keytool"), "{t}");
+        assert!(
+            t.contains("/usr/lib/jvm/java-21-openjdk-amd64/bin/keytool"),
+            "{t}"
+        );
         // Os depósitos de fábrica saem antes dos novos:
         // certificado alheio na instância é fato errado.
         assert!(t.contains("rm -f \"$CONF/security/keystore\""), "{t}");
@@ -1385,11 +1395,17 @@ mod testes {
     #[test]
     fn caminho_da_url_tira_esquema_e_host() {
         assert_eq!(
-            caminho_da_url("http://127.0.0.1:15401/user-properties.jsp?success=true", 15401),
+            caminho_da_url(
+                "http://127.0.0.1:15401/user-properties.jsp?success=true",
+                15401
+            ),
             "/user-properties.jsp?success=true"
         );
         assert_eq!(caminho_da_url("/login.jsp", 15401), "/login.jsp");
-        assert_eq!(caminho_da_url("setup-finished.jsp", 15401), "/setup-finished.jsp");
+        assert_eq!(
+            caminho_da_url("setup-finished.jsp", 15401),
+            "/setup-finished.jsp"
+        );
     }
 
     #[test]

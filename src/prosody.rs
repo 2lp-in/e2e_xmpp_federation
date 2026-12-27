@@ -791,9 +791,7 @@ fn disco_apos_tls(
             "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>{b64}</auth>"
         ))
         .map_err(|e| e.to_string())?;
-        let fim = esperar_elemento(con, |el| {
-            el.contains("<success") || el.contains("<failure")
-        })?;
+        let fim = esperar_elemento(con, |el| el.contains("<success") || el.contains("<failure"))?;
         if fim.contains("<failure") {
             return Err(format!("SASL PLAIN recusado no disco: {fim}"));
         }
