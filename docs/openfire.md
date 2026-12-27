@@ -213,7 +213,20 @@ feature** e os itens `search`, `proxy`, `pubsub` e
 `conference`:
 
 - `carbons`: **verdadeiro** — `urn:xmpp:carbons:2`
-  está no disco medido;
+  está no disco medido. Com um fato medido a mais,
+  que vira a divergência nomeada da célula C7: os
+  carbons `sent` e `received` são gerados, mas o
+  `received` só quando a mensagem é endereçada ao
+  **JID completo** — pra mensagem ao **JID bare** (a
+  forma da coreografia C7), a entrega ao recurso
+  principal acontece e a cópia pro segundo recurso
+  não é gerada. Medido com controle positivo na
+  mesma sessão (JID completo gerou o carbon; o bare,
+  nas prioridades −1 e 0, não gerou). A célula C7 da
+  trilha registra a divergência com o controle como
+  evidência — fato do artefato, registrado neste
+  ticket, sem conserto nesta frente (o Openfire é
+  projeto de fora);
 - `stream_management`: **verdadeiro** — as features
   pós-auth anunciam `urn:xmpp:sm:2` e `urn:xmpp:sm:3`;
 - `mam`: **falso** — nenhuma variável `urn:xmpp:mam:*`

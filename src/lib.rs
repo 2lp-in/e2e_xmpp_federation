@@ -14,6 +14,7 @@ pub mod dns;
 pub mod driver;
 pub mod ejabberd;
 pub mod falso;
+pub mod openfire;
 pub mod peer;
 pub mod prosody;
 pub mod rodada;

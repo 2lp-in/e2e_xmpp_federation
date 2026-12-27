@@ -713,7 +713,6 @@ pub(crate) fn consultar_disco(
     let prazo = Duration::from_secs(15);
     let sock = conexao::conectar_tcp("127.0.0.1", porta, prazo).map_err(|e| e.to_string())?;
     let mut con = conexao::conexao_clara(sock);
-    let mut scram = ScramCliente::new(USUARIO_SERVICO, senha);
 
     abrir_stream(&mut con, dominio)?;
     let features = esperar_features(&mut con)?;
@@ -730,7 +729,7 @@ pub(crate) fn consultar_disco(
     let raiz = conexao::raiz_de_der(ca_der)?;
     let mut con = conexao::subir_tls(sock, dominio, raiz)?;
 
-    disco_apos_tls(&mut con, dominio, &mut scram)
+    disco_apos_tls(&mut con, dominio, USUARIO_SERVICO, senha)
 }
 
 /// A consulta de disco pela porta de Direct TLS: o
@@ -750,38 +749,59 @@ pub(crate) fn consultar_disco_tls_direto(
     let sock = conexao::conectar_tcp("127.0.0.1", porta, prazo).map_err(|e| e.to_string())?;
     let raiz = conexao::raiz_de_der(ca_der)?;
     let mut con = conexao::subir_tls(sock, dominio, raiz)?;
-    let mut scram = ScramCliente::new(USUARIO_SERVICO, senha);
-    disco_apos_tls(&mut con, dominio, &mut scram)
+    disco_apos_tls(&mut con, dominio, USUARIO_SERVICO, senha)
 }
 
 /// O trecho comum das duas consultas: com o TLS já de
-/// pé, autentica a conta de serviço por SCRAM-SHA-256,
-/// faz o bind e lê `disco#info`/`disco#items` do
-/// domínio.
+/// pé, autentica a conta de serviço, faz o bind e lê
+/// `disco#info`/`disco#items` do domínio. A autenticação
+/// é SCRAM-SHA-256 quando o servidor o anuncia; sem ele,
+/// PLAIN sobre o TLS já estabelecido — o fallback
+/// medido do ticket #8 (o Openfire 5.1.2 pinado não
+/// anuncia SCRAM-SHA-256), o mesmo do agente validador.
 fn disco_apos_tls(
     con: &mut Conexao,
     dominio: &str,
-    scram: &mut ScramCliente,
+    usuario: &str,
+    senha: &str,
 ) -> Result<AnuncioDisco, String> {
     abrir_stream(con, dominio)?;
     let features = esperar_features(con)?;
-    if !features.contains("SCRAM-SHA-256") {
-        return Err(format!("sem SCRAM-SHA-256 nas features: {features}"));
+    if features.contains("SCRAM-SHA-256") {
+        let mut scram = ScramCliente::new(usuario, senha);
+        let primeiro = scram.primeiro();
+        con.escrever(&format!(
+            "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='SCRAM-SHA-256'>{primeiro}</auth>"
+        ))
+        .map_err(|e| e.to_string())?;
+        let challenge = esperar_elemento(con, |el| el.contains("<challenge"))?;
+        let corpo = texto_do_elemento(&challenge);
+        let resposta = scram.responder(&corpo)?;
+        con.escrever(&format!(
+            "<response xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{resposta}</response>"
+        ))
+        .map_err(|e| e.to_string())?;
+        let sucesso = esperar_elemento(con, |el| el.contains("<success"))?;
+        scram.conferir_sucesso(&texto_do_elemento(&sucesso))?;
+    } else if features.contains("PLAIN") {
+        use base64::Engine;
+        let carga = format!("\0{usuario}\0{senha}");
+        let b64 = base64::engine::general_purpose::STANDARD.encode(carga.as_bytes());
+        con.escrever(&format!(
+            "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='PLAIN'>{b64}</auth>"
+        ))
+        .map_err(|e| e.to_string())?;
+        let fim = esperar_elemento(con, |el| {
+            el.contains("<success") || el.contains("<failure")
+        })?;
+        if fim.contains("<failure") {
+            return Err(format!("SASL PLAIN recusado no disco: {fim}"));
+        }
+    } else {
+        return Err(format!(
+            "sem SCRAM-SHA-256 nem PLAIN nas features: {features}"
+        ));
     }
-    let primeiro = scram.primeiro();
-    con.escrever(&format!(
-        "<auth xmlns='urn:ietf:params:xml:ns:xmpp-sasl' mechanism='SCRAM-SHA-256'>{primeiro}</auth>"
-    ))
-    .map_err(|e| e.to_string())?;
-    let challenge = esperar_elemento(con, |el| el.contains("<challenge"))?;
-    let corpo = texto_do_elemento(&challenge);
-    let resposta = scram.responder(&corpo)?;
-    con.escrever(&format!(
-        "<response xmlns='urn:ietf:params:xml:ns:xmpp-sasl'>{resposta}</response>"
-    ))
-    .map_err(|e| e.to_string())?;
-    let sucesso = esperar_elemento(con, |el| el.contains("<success"))?;
-    scram.conferir_sucesso(&texto_do_elemento(&sucesso))?;
 
     abrir_stream(con, dominio)?;
     let _ = esperar_features(con)?;

@@ -172,3 +172,95 @@ tar -C "$RAIZ_EJ" -cf "$RAIZ_EJ.tar" .
 "$PODMAN" import --change "LABEL org.e2e.versao-pacote=$VERSAO_EJ" "$RAIZ_EJ.tar" "$IMAGEM_EJ" >/dev/null
 
 echo "Imagem $IMAGEM_EJ construída (versão pinada $VERSAO_EJ)"
+
+# ————————————————————————————————————————————————————————
+# A imagem do Openfire (ticket #8):
+# localhost/e2e-openfire:5.1.2, a rootfs do .deb oficial
+# pinado openfire_5.1.2_all.deb (Ignite Realtime) e da
+# closure de JRE que o pacote não embute
+# (openjdk-21-jre-headless 21.0.13.1+2-1~24.04.1),
+# pela mesma receita.
+#
+# Diferenças medidas em relação às irmãs:
+# 1. O .deb do Openfire não vem do apt: é o artefato
+#    oficial pinado, com o sha256 registrado no ticket
+#    #8 conferido aqui antes de qualquer extração —
+#    divergência é fail fast, nunca download novo. A
+#    extração foi autorizada nominalmente pela Lumen
+#    em 2026-12-26 (docs/openfire.md).
+# 2. A closure do JRE vem de quatro .deb nomeados (a
+#    medição do spike: o resto da closure entra pelo
+#    ldd a partir do host, como nas irmãs). Os .deb são
+#    baixados direto pro diretório da bancada — nunca
+#    copiados do cache geral do apt.
+# 3. A rootfs tem ~320 MB: staging na home, como a do
+#    ejabberd. O passwd traz a usuária openfire como
+#    uid 0, pelo mesmo raciocínio da irmã (a bancada é
+#    descartável e roda como root nesta VM).
+
+VERSAO_OF="5.1.2"
+IMAGEM_OF="localhost/e2e-openfire:$VERSAO_OF"
+DEBS_OF="${OPENFIRE_DEBS:-$HOME/.cache/openfire-debs}"
+SHA_OF="354e14ebf80c03eee05649a43d52338a77797bb41529a4f1486c49e784119f9d"
+
+if [ ! -f "$DEBS_OF/openfire_${VERSAO_OF}_all.deb" ]; then
+    echo "artefato pinado ausente: $DEBS_OF/openfire_${VERSAO_OF}_all.deb (sha256 esperado $SHA_OF)" >&2
+    exit 1
+fi
+echo "$SHA_OF  $DEBS_OF/openfire_${VERSAO_OF}_all.deb" | sha256sum -c - >/dev/null
+
+if ! ls "$DEBS_OF"/openjdk-21-jre-headless_*.deb >/dev/null 2>&1; then
+    mkdir -p "$DEBS_OF"
+    cd "$DEBS_OF"
+    # shellcheck disable=SC2086
+    apt-get $APT_OPTS download openjdk-21-jre-headless java-common ca-certificates-java libpcsclite1
+fi
+VERSAO_JRE="$(dpkg-deb -f "$DEBS_OF"/openjdk-21-jre-headless_*.deb Version)"
+
+RAIZ_OF="$(mktemp -d "$HOME/.cache/openfire-build.XXXXXX")"
+trap 'rm -rf "$RAIZ" "$RAIZ.tar" "$RAIZ_EJ" "$RAIZ_EJ.tar" "$RAIZ_OF" "$RAIZ_OF.tar"' EXIT
+for d in "$DEBS_OF"/*.deb; do
+    dpkg-deb -x "$d" "$RAIZ_OF"
+done
+
+# O sistema base presumido pelos scripts do pacote e
+# pelo preparo da instância (openfire.sh é shell; o
+# driver usa bash/openssl/keytool dentro da imagem).
+mkdir -p "$RAIZ_OF/usr/bin"
+cp /usr/bin/env "$RAIZ_OF/usr/bin/env"
+for b in bash sh id cat dirname basename sleep hostname date grep sed awk \
+         head tail wc tr cut sort uniq tee touch mkdir rm ls uname readlink \
+         realpath expr test echo kill chmod chown ln cp mv mktemp printf \
+         false true pwd openssl; do
+    src="$(command -v "$b" 2>/dev/null || true)"
+    if [ -n "$src" ] && [ -f "$src" ]; then
+        cp "$src" "$RAIZ_OF/usr/bin/$b"
+    fi
+done
+mkdir -p "$RAIZ_OF/bin"
+ln -sf /usr/bin/bash "$RAIZ_OF/bin/bash"
+ln -sf /usr/bin/sh "$RAIZ_OF/bin/sh"
+
+for _ in 1 2; do
+    find "$RAIZ_OF" -type f | while read -r f; do
+        if head -c 4 "$f" 2>/dev/null | grep -q 'ELF'; then
+            ldd "$f" 2>/dev/null | grep -oE '/[^ ]+\.so[^ ]*' || true
+        fi
+    done
+done | sort -u | while read -r lib; do
+    if [ ! -e "$RAIZ_OF$lib" ] && [ -e "$lib" ]; then
+        mkdir -p "$RAIZ_OF$(dirname "$lib")"
+        cp "$lib" "$RAIZ_OF$lib"
+    fi
+done
+
+dpkg-deb -f "$DEBS_OF/openfire_${VERSAO_OF}_all.deb" Version > "$RAIZ_OF/VERSAO-PACOTE"
+
+mkdir -p "$RAIZ_OF/etc" "$RAIZ_OF/tmp"
+printf 'openfire:x:0:0:openfire:/var/lib/openfire:/bin/sh\nroot:x:0:0:root:/root:/bin/sh\n' > "$RAIZ_OF/etc/passwd"
+printf 'openfire:x:0:\nroot:x:0:\n' > "$RAIZ_OF/etc/group"
+
+tar -C "$RAIZ_OF" -cf "$RAIZ_OF.tar" .
+"$PODMAN" import --change "LABEL org.e2e.versao-pacote=$VERSAO_OF" --change "LABEL org.e2e.versao-jre=$VERSAO_JRE" "$RAIZ_OF.tar" "$IMAGEM_OF" >/dev/null
+
+echo "Imagem $IMAGEM_OF construída (versão pinada $VERSAO_OF, JRE $VERSAO_JRE)"

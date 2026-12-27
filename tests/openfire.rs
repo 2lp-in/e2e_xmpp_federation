@@ -83,10 +83,23 @@ fn rodada_c2s_com_o_agente_validador() {
     let t = e2e_xmpp_federation::rodada::c2s::openfire();
     // A coreografia inteira da SPEC-001, na numeração
     // dela: C1 login, C2 TLS direto, C3 roster/presença,
-    // C4 ao vivo, C5 offline, C7 carbons, C8 SM.
-    for f in ["C1", "C2", "C3", "C4", "C5", "C7", "C8"] {
+    // C4 ao vivo, C5 offline, C8 SM.
+    for f in ["C1", "C2", "C3", "C4", "C5", "C8"] {
         assert_passa(&t, f);
     }
+    // C7 é divergência nomeada medida (ticket #8): o
+    // Openfire gera o carbon received pro JID completo
+    // (controle positivo do próprio passo), mas não pra
+    // mensagem ao JID bare, que é a forma da
+    // coreografia. Se um dia gerar, este assert pede a
+    // revisão da guarda.
+    let c7 = celula(&t, "C7");
+    assert!(
+        matches!(c7.resultado, Resultado::Divergencia { .. }),
+        "C7 devia ser a divergência nomeada do carbon bare: {:?} (evidência: {})",
+        c7.resultado,
+        c7.evidencia
+    );
     // C6 (MAM) não é cobrado: o artefato pinado não
     // anuncia MAM (ver capacidades()) — a célula nasce
     // declarada, com a evidência da medição.
