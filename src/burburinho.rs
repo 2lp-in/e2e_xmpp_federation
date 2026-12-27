@@ -897,9 +897,18 @@ mod tests {
         assert_eq!(
             linhas,
             vec![
-                LinhaLog { instante: 1, texto: "primeira".to_string() },
-                LinhaLog { instante: 2, texto: "segunda".to_string() },
-                LinhaLog { instante: 3, texto: "terceira".to_string() },
+                LinhaLog {
+                    instante: 1,
+                    texto: "primeira".to_string()
+                },
+                LinhaLog {
+                    instante: 2,
+                    texto: "segunda".to_string()
+                },
+                LinhaLog {
+                    instante: 3,
+                    texto: "terceira".to_string()
+                },
             ]
         );
         assert!(ler_logs_do_arquivo(&dir.join("nao-existe.log")).is_empty());
@@ -910,7 +919,10 @@ mod tests {
     fn porta_livre_esta_fora_da_faixa_baixa_e_liga() {
         let p = porta_livre().expect("sorteia");
         assert!(p > 1024, "porta {p}");
-        assert!(TcpListener::bind(("127.0.0.1", p)).is_ok(), "porta {p} livre");
+        assert!(
+            TcpListener::bind(("127.0.0.1", p)).is_ok(),
+            "porta {p} livre"
+        );
     }
 
     #[test]
@@ -920,7 +932,10 @@ mod tests {
         assert_eq!(distintas.len(), 4);
         for p in portas {
             assert!(p > 1024, "porta {p}");
-            assert!(TcpListener::bind(("127.0.0.1", p)).is_ok(), "porta {p} livre");
+            assert!(
+                TcpListener::bind(("127.0.0.1", p)).is_ok(),
+                "porta {p} livre"
+            );
         }
     }
 
@@ -1002,8 +1017,15 @@ mod tests {
     #[test]
     fn criar_conta_cli_sem_imagem_e_erro_de_conta() {
         let dir = std::env::temp_dir();
-        let erro = criar_conta_cli("", &dir, &dir.join("cfg.toml"), "alice", "alfa.test", "senha")
-            .expect_err("sem imagem não cria");
+        let erro = criar_conta_cli(
+            "",
+            &dir,
+            &dir.join("cfg.toml"),
+            "alice",
+            "alfa.test",
+            "senha",
+        )
+        .expect_err("sem imagem não cria");
         assert!(
             matches!(erro, ErroDriver::Conta(ref m) if m.contains("imagem")),
             "{erro:?}"
