@@ -151,3 +151,16 @@ célula nomeada na matriz e evidência no pacote. O
 ejabberd é projeto de fora (ProcessOne): divergência
 dele não vira conserto nesta frente nem ticket em
 repo da casa; fica como fato, com a evidência.
+
+## Fechamento da dívida de mutação (#46) — desenho
+
+O restante do diff do #7: o fluxo do driver em
+`src/ejabberd.rs` avaliado nas linhas de unidade e
+lenta (`tests/ejabberd.rs` inteiro, em shards, com
+`TMPDIR` em tmpfs dedicado — a armadilha medida no
+#28), e a fatia de `rodada/mod.rs` nas linhas
+rápidas. As fatias de `rodada/c2s.rs` e
+`rodada/s2s.rs` do diff do #7 foram cobertas pela
+avaliação integral dos dois arquivos no #28. O
+resultado fica no fim desta seção quando o ciclo
+fechar.
