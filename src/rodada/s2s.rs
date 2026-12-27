@@ -30,6 +30,7 @@ fn pedido(direct_tls: bool) -> Pedido {
             dialback: true,
             websocket: false,
             direct_tls,
+            pep: false,
         },
     }
 }
@@ -517,6 +518,7 @@ pub fn openfire() -> TrilhaResultado {
             dialback: true,
             websocket: false,
             direct_tls: true,
+            pep: false,
         },
     };
     let setup = d

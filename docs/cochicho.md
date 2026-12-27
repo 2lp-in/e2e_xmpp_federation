@@ -10,12 +10,15 @@ existe na versão pinada estreia nomeado, não medido.
 
 ## O que o Cochicho é na versão medida
 
-Conferido na fonte em 2026-12-26. A versão sob
-teste é a `main` do `lumen/lauda`, commit
-`446499999e525633f2a0cd56d4aac3daa74f4850` — o
+Conferido na fonte em 2026-12-26 e de novo em
+2026-12-27 (ticket #57). A versão sob teste é a
+`main` do `lumen/lauda`, commit
+`e822966e901e31bed95519e904ab4404f27c927f` — o
 commit é o pino deste harness
 (`E2E_COCHICHO_COMMIT` sobrepõe, como nos outros
-drivers).
+drivers). O pino anterior era
+`446499999e525633f2a0cd56d4aac3daa74f4850` (medição
+do #12, 2026-12-26).
 
 Nessa versão, o `cochicho-core` é a **porta de
 transporte** do modo direto (lauda#269, fechado):
@@ -30,11 +33,14 @@ do Lauda (`docs/dev/cochicho-core.md`, §3.1: roster,
 MAM, carbons, MUC, bookmarks como lógica do cliente)
 **não tem ticket nem código** hoje.
 
-O device OMEMO local é o lauda#270, **aberto**, com
-o PR lauda#282 (head `aec1333`) **não mergeado**:
-na `main` medida não há módulo `omemo` no
-`cochicho-core` — a lógica de devicelist/bundle via
-PEP mora só na branch daquele PR.
+O device OMEMO local (lauda#270, **fechado**; PR
+lauda#282 mergeado) está na `main` medida:
+`cochicho-core/src/omemo/` traz o `DispositivoOmemo`
+(identidade, sessões X3DH, fan-out com cobertura,
+decifragem com recusas nomeadas), o `pep` com as
+formas de stanza do perfil legado e o
+`StoreMemoria`. Na medição do #12 ele não existia
+na main — era a branch do PR lauda#282.
 
 E nenhuma `FabricaCanal` nativa existe no repo do
 Lauda: a costura de canal (`canal.rs`) foi desenhada
@@ -190,15 +196,33 @@ Linhas novas, pela asserção observável (ADENDO-001,
 | `OM2` | Ler devicelist e bundles de um contato | A conta-contraparte publica devicelist e bundle; o cliente lê e endereça a sessão |
 | `OM3` | Sessão OMEMO estabelecida, mensagem cifrada ponta a ponta | Dois devices, fan-out próprio conferido no fio cifrado |
 
-Estreia das três: **`sem implementação`** na versão
-pinada — a fonte é a conferência acima (main sem
-módulo `omemo`; lauda#270 aberto, PR lauda#282 não
-mergeado). O item de aceite do ticket que pede a
-sessão OMEMO local estabelecida **não é atendido
-nesta entrega** e fica nomeado aqui e no laudo:
-quando o lauda#270 mergear, rodada nova mede OM1–OM3
-e as fixtures do OM1 viram cenário executado, com o
-placar antigo como régua.
+Estreia das três (2026-12-26, #12): **`sem
+implementação`** na versão então pinada — a fonte
+era a conferência acima (main sem módulo `omemo`;
+lauda#270 aberto, PR lauda#282 não mergeado).
+
+**Medição do #57 (2026-12-27, pino `e822966`): as
+três passam**, dirigidas pela ponta (os comandos
+OMEMO da seção seguinte), com as duas fixtures do
+OM1 executadas: o publish da devicelist da alice
+tomou o caminho do `conflict` (nó pré-criado com
+publish-options divergentes) e pousou republicando
+sem opções — bundle `com-opcoes`; e a leitura da
+devicelist do bob funcionou com o item sob id
+arbitrário. OM2 abriu a sessão X3DH da alice pelo
+bundle lido (nenhum device sem sessão) e OM3
+cifrou, mostrou só o `<encrypted>` no fio e
+decifrou o texto idêntico na ponta do bob, com a
+cobertura nomeando o device dele. Três achados de
+bancada viraram régua: (1) PEP no Prosody da
+bancada é capacidade declarada (`pep` no pedido; a
+lista de módulos do driver é fechada e sem
+`mod_pep` o publish é `service-unavailable`); (2) o
+iq de publish PEP vai endereçado ao JID bare da
+própria conta — sem destino ele cai no servidor,
+que não tem pubsub; (3) a ponta da contraparte se
+anuncia com presença de prioridade 10, senão a
+entrega pro JID bare não cai nela (a régua do C3).
 
 ## Medição OM1–OM3 (ticket #57, desenho de 2026-12-27)
 

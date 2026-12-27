@@ -545,6 +545,11 @@ impl ProsodyDriver {
         } else {
             ""
         };
+        let modulos_pep = if pedido.capacidades.pep {
+            ", \"pep\""
+        } else {
+            ""
+        };
 
         let dir_s = dir.display();
         let config = dir.join("prosody.cfg.lua");
@@ -568,7 +573,7 @@ impl ProsodyDriver {
              ssl = {{ cafile = \"{ca}\" }}\n\
              {ws}\
              {unbound}\
-             modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\"{modulos_ws} }}\n\
+             modules_enabled = {{ \"roster\", \"saslauth\", \"tls\", \"dialback\", \"disco\", \"carbons\", \"mam\", \"smacks\", \"ping\"{modulos_ws}{modulos_pep} }}\n\
              s2s_require_encryption = true\n\
              s2s_secure_auth = true\n\
              VirtualHost \"{dom}\"\n\
@@ -583,6 +588,7 @@ impl ProsodyDriver {
             unbound = secao_unbound,
             ws = secao_ws,
             modulos_ws = modulos_ws,
+            modulos_pep = modulos_pep,
         );
         fs::write(&config, texto)
             .map_err(|e| ErroDriver::Provisionamento(format!("config: {e}")))?;

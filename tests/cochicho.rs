@@ -161,6 +161,7 @@ fn prosody_com_websocket_declarado_passa_no_contrato() {
             // tem s2s em TLS direto (ver o pedido da
             // trilha em src/rodada/cochicho.rs).
             direct_tls: false,
+            pep: false,
         },
     };
     let mut d = ProsodyDriver::novo();

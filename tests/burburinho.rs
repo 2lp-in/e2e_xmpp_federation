@@ -37,6 +37,7 @@ fn capacidades() -> Capacidades {
         // O Burburinho serve Direct TLS nas duas pontas
         // (c2s 5223, s2s 5270 no desenho dele).
         direct_tls: true,
+        pep: false,
     }
 }
 

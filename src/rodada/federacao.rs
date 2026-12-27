@@ -32,6 +32,7 @@ fn pedido(dominio: &str, cenario: CenarioCertificado, direct_tls: bool) -> Pedid
             dialback: true,
             websocket: false,
             direct_tls,
+            pep: false,
         },
     }
 }

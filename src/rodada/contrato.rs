@@ -32,6 +32,7 @@ pub fn pedido_padrao() -> Pedido {
             dialback: true,
             websocket: false,
             direct_tls: true,
+            pep: false,
         },
     }
 }

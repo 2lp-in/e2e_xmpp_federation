@@ -142,6 +142,7 @@ fn burburinho_muc_no_commit() -> TrilhaResultado {
             dialback: true,
             websocket: false,
             direct_tls: true,
+            pep: false,
         },
     };
     let setup = d

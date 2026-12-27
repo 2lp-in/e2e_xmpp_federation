@@ -30,6 +30,12 @@ pub struct Capacidades {
     pub dialback: bool,
     pub websocket: bool,
     pub direct_tls: bool,
+    /// PEP (XEP-0163) sobre o pubsub pessoal: o
+    /// Prosody da bancada liga o `mod_pep` só com a
+    /// capacidade declarada (a lista de módulos dele
+    /// é fechada); sem declaração, publish PEP é
+    /// `service-unavailable` — medido no #57.
+    pub pep: bool,
 }
 
 /// O pedido de provisionamento do runner pra um driver.

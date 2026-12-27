@@ -32,6 +32,11 @@ fn pedido_ws() -> Pedido {
             // contrato cobrar um endereço que o driver
             // não fornece (a régua de tests/prosody.rs).
             direct_tls: false,
+            // PEP declarado (ticket #57): a família
+            // OMEMO publica e lê nós PEP; sem a
+            // capacidade o Prosody da bancada não liga
+            // o mod_pep e o publish é service-unavailable.
+            pep: true,
         },
     }
 }
@@ -72,6 +77,9 @@ struct Estado {
     alice: Option<SessaoCochicho>,
     alice2: Option<SessaoCochicho>,
     bob: Option<Agente>,
+    bob_ponta: Option<SessaoCochicho>,
+    alice_device: Option<u32>,
+    bob_device: Option<u32>,
     pontas_ausentes: bool,
 }
 
@@ -118,10 +126,15 @@ fn encerrar(mut r: Roteiro<Estado>, nome: &str, sut: String) -> TrilhaResultado 
     if let Some(a) = r.estado.alice2.as_mut() {
         a.fechar();
     }
+    if let Some(b) = r.estado.bob_ponta.as_mut() {
+        b.fechar();
+    }
     let alice = r.estado.alice.take();
     let alice2 = r.estado.alice2.take();
+    let bob_ponta = r.estado.bob_ponta.take();
     r.estado.encerrar_sessao(alice);
     r.estado.encerrar_sessao(alice2);
+    r.estado.encerrar_sessao(bob_ponta);
     if let Some(b) = r.estado.bob.as_mut() {
         let _ = b.sair();
     }
@@ -220,6 +233,9 @@ pub fn prosody() -> TrilhaResultado {
         alice: None,
         alice2: None,
         bob: None,
+        bob_ponta: None,
+        alice_device: None,
+        bob_device: None,
         pontas_ausentes: true,
     });
     if let Err(e) = setup {
@@ -508,22 +524,147 @@ pub fn prosody() -> TrilhaResultado {
         Ok("retomada pelo transporte do Cochicho: <resumed/> no conectar e só a não confirmada reenviada".to_string())
     });
 
-    // A família OMEMO: censo na versão medida — o
-    // device é o lauda#270, fora da main.
-    for (funcao, nome) in [
-        ("OM1", "publicar a própria devicelist via PEP"),
-        ("OM2", "ler devicelist e bundles de um contato"),
-        ("OM3", "sessão OMEMO com mensagem cifrada"),
-    ] {
-        r.passo_com_resultado(funcao, Via::C2s, |_| {
-            Ok((
-                Resultado::SemImplementacao(
-                    "o device OMEMO não está na main do Lauda na versão medida: lauda#270 aberto, PR lauda#282 (head aec1333) não mergeado; o cochicho-core do commit pinado não tem módulo omemo".to_string(),
-                ),
-                format!("{nome}: conferência da árvore cochicho-core/src no commit pinado (canal.rs, lib.rs, porta.rs, transporte_ws.rs)"),
-            ))
-        });
-    }
+    // A família OMEMO (ticket #57): o device do
+    // núcleo dirigido pela ponta, contra o Prosody
+    // descartável. O desenho mora em docs/cochicho.md.
+    const NS_AXOLOTL: &str = "eu.siacs.conversations.axolotl";
+
+    // OM1 — a alice publica a própria devicelist e o
+    // bundle via PEP, pelo device da ponta. Fixture
+    // do conflict: uma sessão como a própria alice
+    // cria antes o nó devicelist com publish-options
+    // divergentes (max_items=5 contra o 1 da forma do
+    // núcleo) — o publish da ponta só pousa
+    // republicando sem opções. A prova é a leitura
+    // por terceiro: a ponta do bob lê os dois nós.
+    r.passo("OM1", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        let id = alice.omemo_iniciar()?;
+        e.alice_device = Some(id);
+        let mut fixture = e.conectar("alice", "fixture")?;
+        fixture.enviar(&format!(
+            "<iq xmlns='jabber:client' type='set' id='fixture-devicelist-1' to='alice@{DOMINIO}'><pubsub xmlns='http://jabber.org/protocol/pubsub'><publish node='{NS_AXOLOTL}.devicelist'><item id='current'><list xmlns='{NS_AXOLOTL}'><device id='{id}'/></list></item></publish><publish-options><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#publish-options</value></field><field var='pubsub#access_model'><value>open</value></field><field var='pubsub#persist_items'><value>true</value></field><field var='pubsub#max_items'><value>5</value></field></x></publish-options></pubsub></iq>"
+        ))?;
+        let resp_fixture = fixture
+            .esperar_stanza(|x| x.contains("<iq") && x.contains("fixture-devicelist-1"), PRAZO)
+            .map_err(|erro| format!("fixture do nó divergente sem resposta: {erro}"))
+            .and_then(|resp| {
+                if eh_resultado(&resp, "fixture-devicelist-1") {
+                    Ok(resp)
+                } else {
+                    Err(format!("a fixture do nó divergente foi recusada: {resp}"))
+                }
+            });
+        let ausente = fixture.encerrar();
+        e.pontas_ausentes = e.pontas_ausentes && ausente;
+        resp_fixture?;
+        let alice = e.alice.as_mut().unwrap();
+        let (modo_dl, modo_bundle) = alice.omemo_publicar()?;
+        if modo_dl != "sem-opcoes-apos-conflict" {
+            return Err(format!(
+                "o publish da devicelist não tomou o caminho do conflict medido no lauda#270: veio {modo_dl}"
+            ));
+        }
+        let mut bob_ponta = e.conectar("bob", "omemo")?;
+        // Presença com prioridade alta: sem presença
+        // inicial o recurso não é disponível e o
+        // servidor não entrega mensagem pro JID bare
+        // nele (RFC 6121) — é a régua do C3; a
+        // prioridade maior que a do agente faz a
+        // entrega do OM3 cair nesta ponta.
+        bob_ponta.enviar(
+            "<presence xmlns='jabber:client'><priority>10</priority></presence>",
+        )?;
+        bob_ponta.enviar(&format!(
+            "<iq xmlns='jabber:client' type='get' id='le-devicelist-alice' to='alice@{DOMINIO}'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='{NS_AXOLOTL}.devicelist'/></pubsub></iq>"
+        ))?;
+        let leitura = bob_ponta
+            .esperar_stanza(|x| eh_resultado(x, "le-devicelist-alice"), PRAZO)
+            .map_err(|erro| format!("lendo a devicelist da alice como terceiro: {erro}"))?;
+        if !(leitura.contains(&format!("id='{id}'")) || leitura.contains(&format!("id=\"{id}\""))) {
+            return Err(format!(
+                "a devicelist lida por terceiro não traz o device {id} da ponta: {leitura}"
+            ));
+        }
+        bob_ponta.enviar(&format!(
+            "<iq xmlns='jabber:client' type='get' id='le-bundle-alice' to='alice@{DOMINIO}'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='{NS_AXOLOTL}.bundles:{id}'/></pubsub></iq>"
+        ))?;
+        let leitura_bundle = bob_ponta
+            .esperar_stanza(|x| eh_resultado(x, "le-bundle-alice"), PRAZO)
+            .map_err(|erro| format!("lendo o bundle da alice como terceiro: {erro}"))?;
+        if !(leitura_bundle.contains("<bundle") && leitura_bundle.contains("identityKey")) {
+            return Err(format!(
+                "o bundle lido por terceiro não é um bundle OMEMO: {leitura_bundle}"
+            ));
+        }
+        e.bob_ponta = Some(bob_ponta);
+        Ok(format!(
+            "device {id} da alice publicado via PEP pelo caminho do conflict (devicelist {modo_dl}, bundle {modo_bundle}); devicelist e bundle legíveis por terceiro no fio"
+        ))
+    });
+
+    // OM2 — a ponta do bob publica a dele; a própria
+    // ponta do bob republica a devicelist com o item
+    // sob id arbitrário (a leitura não pode filtrar
+    // por `current`); a ponta da alice lê o contato
+    // pelo OMEMO_LER e abre a sessão pelo bundle.
+    r.passo("OM2", Via::C2s, |e| {
+        let bob_ponta = e.bob_ponta.as_mut().unwrap();
+        let id_bob = bob_ponta.omemo_iniciar()?;
+        e.bob_device = Some(id_bob);
+        let (modo_dl_bob, _) = bob_ponta.omemo_publicar()?;
+        bob_ponta.enviar(&format!(
+            "<iq xmlns='jabber:client' type='set' id='fixture-id-arbitrario' to='bob@{DOMINIO}'><pubsub xmlns='http://jabber.org/protocol/pubsub'><publish node='{NS_AXOLOTL}.devicelist'><item id='id-arbitrario-57'><list xmlns='{NS_AXOLOTL}'><device id='{id_bob}'/></list></item></publish></pubsub></iq>"
+        ))?;
+        bob_ponta.esperar_stanza(|x| eh_resultado(x, "fixture-id-arbitrario"), PRAZO)?;
+        let alice = e.alice.as_mut().unwrap();
+        let (ids, sem_sessao) = alice.omemo_ler(&format!("bob@{DOMINIO}"))?;
+        if ids != vec![id_bob] {
+            return Err(format!(
+                "a devicelist lida do bob devia trazer só o device {id_bob} dele, veio {ids:?}"
+            ));
+        }
+        if !sem_sessao.is_empty() {
+            return Err(format!(
+                "devices do bob ficaram sem sessão depois da leitura dos bundles: {sem_sessao:?}"
+            ));
+        }
+        Ok(format!(
+            "a alice leu a devicelist do bob ({id_bob}, publish {modo_dl_bob}) mesmo com o item sob id arbitrário, registrou o bundle e abriu a sessão X3DH — nenhum device sem sessão"
+        ))
+    });
+
+    // OM3 — sessão OMEMO: a ponta da alice cifra, o
+    // fio só mostra o cifrado, a ponta do bob decifra.
+    r.passo("OM3", Via::C2s, |e| {
+        let texto = "segredo da rodada omemo";
+        let id_bob = e.bob_device.expect("device do bob medido no OM2");
+        let alice = e.alice.as_mut().unwrap();
+        let (stanza, contato) = alice.omemo_cifrar(&format!("bob@{DOMINIO}"), "omemo-1", texto)?;
+        if !contato.contains(&id_bob) {
+            return Err(format!(
+                "a cobertura da cifra não nomeia o device {id_bob} do bob: {contato:?}"
+            ));
+        }
+        if !(stanza.contains(NS_AXOLOTL) && stanza.contains("<encrypted")) {
+            return Err(format!("a stanza cifrada não é OMEMO legado: {stanza}"));
+        }
+        if stanza.contains(texto) {
+            return Err("a stanza cifrada carrega o texto em claro".to_string());
+        }
+        alice.enviar(&stanza)?;
+        let bob_ponta = e.bob_ponta.as_mut().unwrap();
+        let recebida = bob_ponta.esperar_stanza(|x| x.contains("<encrypted"), PRAZO)?;
+        let claro = bob_ponta.omemo_decifrar(&format!("alice@{DOMINIO}"), &recebida)?;
+        if claro != texto {
+            return Err(format!(
+                "o texto decifrado na ponta do bob difere do cifrado: {claro:?}"
+            ));
+        }
+        Ok(format!(
+            "sessão OMEMO ponta a ponta: a alice cifrou pro device {id_bob} do bob (cobertura {contato:?}), o fio só mostrou <encrypted> no namespace legado e a ponta do bob decifrou o texto idêntico"
+        ))
+    });
 
     encerrar(r, "c2s:cochicho×prosody", sut)
 }
