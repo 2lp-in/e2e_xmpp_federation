@@ -1,8 +1,7 @@
-//! Aceite do ticket #27: a trilha MUC mede no fio o
-//! que o degrau 4 do Burburinho já entregou (MUC1–
-//! MUC3, burburinho#72–#74) e estreia o resto como
-//! `aguardando SUT` com o gate nomeado por ticket
-//! (burburinho#75–#79). Contra o Burburinho
+//! Aceite do ticket #56: a trilha MUC mede no fio o
+//! degrau 4 inteiro do Burburinho (MUC1–MUC8,
+//! burburinho#72–#79), no commit do degrau completo
+//! declarado em `docs/muc.md`. Contra o Burburinho
 //! descartável, como todo SUT deste instrumento.
 
 use e2e_xmpp_federation::rodada::Resultado;
@@ -21,40 +20,29 @@ fn trava() -> std::sync::MutexGuard<'static, ()> {
 }
 
 #[test]
-fn trilha_muc_mede_o_entregue_e_aguarda_o_resto() {
+fn trilha_muc_mede_o_degrau_4_inteiro() {
     let _trava = trava();
     assert_eq!(Trilha::MucBurburinho.nome(), "c2s:burburinho-muc");
     let rodada = executar_rodada(vec![Trilha::MucBurburinho]);
     assert_eq!(rodada.codigo_saida(), 0, "{rodada:?}");
     let t = &rodada.trilhas[0];
     assert_eq!(t.nome, "c2s:burburinho-muc");
+    assert!(
+        t.sut.contains("f9d22e2f30cd98affda679b48dea41b2ef3e093d"),
+        "a trilha mede o commit do degrau 4 completo, veio {}",
+        t.sut
+    );
     assert!(!t.tem_falha(), "{t:?}");
-    for f in ["MUC1", "MUC2", "MUC3"] {
+    for f in [
+        "MUC1", "MUC2", "MUC3", "MUC4", "MUC5", "MUC6", "MUC7", "MUC8",
+    ] {
         let c = t.celula(f).unwrap_or_else(|| panic!("sem célula {f}"));
         assert!(
             matches!(c.resultado, Resultado::Passa),
-            "{f} devia passar (degrau entregue), veio {} — {:?}",
+            "{f} devia passar (degrau 4 entregue), veio {} — {:?}",
             c.resultado.rotulo(),
             c.resultado.detalhe()
         );
-    }
-    for (f, gate) in [
-        ("MUC4", "burburinho#75"),
-        ("MUC5", "burburinho#76"),
-        ("MUC6", "burburinho#77"),
-        ("MUC7", "burburinho#78"),
-        ("MUC8", "burburinho#79"),
-    ] {
-        let c = t.celula(f).unwrap_or_else(|| panic!("sem célula {f}"));
-        match &c.resultado {
-            Resultado::AguardandoSut(detalhe) => {
-                assert!(
-                    detalhe.contains(gate),
-                    "{f}: gate errado no detalhe: {detalhe}"
-                );
-            }
-            outro => panic!("{f} devia aguardar o SUT, veio {}", outro.rotulo()),
-        }
     }
 }
 
@@ -68,21 +56,21 @@ fn rodada_muc_entra_na_matriz_consolidada() {
     escrever_pacote(
         &rodada,
         &sessoes,
-        "2026-12-26",
-        "muc-burburinho",
+        "2026-12-27",
+        "muc-degrau4",
         "runner --trilha c2s:burburinho-muc",
     )
     .expect("pacote muc");
     let entradas =
         consolidar_matriz(&sessoes, &raiz.join("matriz-consolidada.md")).expect("consolida");
     assert_eq!(entradas.len(), 8);
-    assert_eq!(entradas.iter().filter(|e| e.estado == "passa").count(), 3);
+    assert_eq!(entradas.iter().filter(|e| e.estado == "passa").count(), 8);
     assert_eq!(
         entradas
             .iter()
             .filter(|e| e.estado == "aguardando SUT")
             .count(),
-        5
+        0
     );
 }
 
