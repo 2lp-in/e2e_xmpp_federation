@@ -1,0 +1,15 @@
+1 Dec 27 20:52:35 startup	info	Hello and welcome to Prosody version 0.12.4
+2 Dec 27 20:52:35 startup	info	Prosody is using the epoll backend for connection handling
+3 Dec 27 20:52:35 portmanager	info	Activated service 'c2s' on [*]:46743, [::]:46743
+4 Dec 27 20:52:35 portmanager	info	Activated service 'c2s_direct_tls' on no ports
+5 Dec 27 20:52:35 portmanager	info	Activated service 'legacy_ssl' on [*]:37253, [::]:37253
+6 Dec 27 20:52:35 portmanager	info	Activated service 'http' on [127.0.0.1]:5280, [::1]:5280
+7 Dec 27 20:52:35 portmanager	info	Activated service 'https' on [*]:36893, [::]:36893
+8 Dec 27 20:52:35 mod_http	info	Serving 'websocket' at https://*:36893/xmpp-websocket
+9 Dec 27 20:52:35 alfa.test:http	info	Serving 'websocket' at https://alfa.test:36893/xmpp-websocket
+10 Dec 27 20:52:35 alfa.test:tls	info	Certificates loaded
+11 Dec 27 20:52:35 portmanager	info	Activated service 's2s' on [*]:34873, [::]:34873
+12 Dec 27 20:52:35 portmanager	info	Activated service 's2s_direct_tls' on no ports
+13 Dec 27 20:52:35 c2s62baf0cd3930	info	Client connected
+14 Dec 27 20:52:35 c2s62baf0cd3930	info	Client disconnected: connection closed
+15 Dec 27 20:52:36 mod_cron	info	Running periodic tasks
