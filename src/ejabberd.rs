@@ -610,7 +610,10 @@ fn texto_config(dir: &Path, dom: &str, portas: (u16, u16, u16, u16)) -> String {
 
 #[cfg(test)]
 mod testes {
-    use super::{FonteCa, ambiente, ambiente_refs, imagem_ejabberd, montagens, texto_config};
+    use super::{
+        FonteCa, ambiente, ambiente_refs, imagem_ejabberd, ler_logs_do_arquivo, montagens, pem,
+        porta_livre, rabo_do_log, texto_config,
+    };
     use crate::peer::cert::CaBancada;
     use std::path::{Path, PathBuf};
 
@@ -730,6 +733,68 @@ mod testes {
             assert_eq!(k, rk);
             assert_eq!(v.as_path(), *rv);
         }
+    }
+
+    #[test]
+    fn pem_e_o_der_em_base64_com_quebra_de_64() {
+        // Byte a byte: cabeçalho, base64 quebrado em
+        // linhas de 64 colunas, rodapé — é o formato
+        // que o ejabberd lê do disco.
+        let curto = pem("CERTIFICATE", &[0x30, 0x03, 0x02, 0x01, 0x05]);
+        assert_eq!(
+            curto,
+            "-----BEGIN CERTIFICATE-----\nMAMCAQU=\n-----END CERTIFICATE-----\n"
+        );
+        let longo = pem("CERTIFICATE", &[0xAB; 60]);
+        assert_eq!(
+            longo,
+            "-----BEGIN CERTIFICATE-----\n\
+             q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6ur\n\
+             q6urq6urq6urq6ur\n\
+             -----END CERTIFICATE-----\n"
+        );
+    }
+
+    #[test]
+    fn porta_livre_devolve_porta_ligavel_e_real() {
+        let p = porta_livre().expect("sorteia");
+        assert!(p > 1024, "porta real de uso, não sentinela: {p}");
+        let l = std::net::TcpListener::bind(("127.0.0.1", p))
+            .expect("a porta sorteada está livre de verdade");
+        drop(l);
+    }
+
+    fn arquivo_de_log(linhas: &[&str]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "e2e-ejabberd-testes-{}-{}",
+            std::process::id(),
+            linhas.len()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("cria dir");
+        let p = dir.join("ejabberd.log");
+        std::fs::write(&p, linhas.join("\n")).expect("escreve o log");
+        p
+    }
+
+    #[test]
+    fn logs_do_arquivo_enumeram_de_um() {
+        let p = arquivo_de_log(&["um", "dois", "três"]);
+        let l = ler_logs_do_arquivo(&p);
+        assert_eq!(l.len(), 3);
+        assert_eq!((l[0].instante, l[0].texto.as_str()), (1, "um"));
+        assert_eq!((l[1].instante, l[1].texto.as_str()), (2, "dois"));
+        assert_eq!((l[2].instante, l[2].texto.as_str()), (3, "três"));
+        let ausente = p.with_file_name("nao-existe.log");
+        assert!(ler_logs_do_arquivo(&ausente).is_empty());
+    }
+
+    #[test]
+    fn rabo_do_log_sao_as_cinco_ultimas_ao_contrario() {
+        let p = arquivo_de_log(&["l1", "l2", "l3", "l4", "l5", "l6", "l7"]);
+        assert_eq!(rabo_do_log(&p), "l7 | l6 | l5 | l4 | l3");
+        let curto = arquivo_de_log(&["só", "duas"]);
+        assert_eq!(rabo_do_log(&curto), "duas | só");
     }
 
     #[test]
