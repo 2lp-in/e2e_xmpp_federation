@@ -186,6 +186,28 @@ mod tests {
     }
 
     #[test]
+    fn marco_de_1970_discrimina_os_termos_de_yoe() {
+        // Encontrado por varredura: nesta data os
+        // termos doe/36_524 trocam o ano se o `+` virar
+        // `-` ou `*` na expressão de yoe.
+        assert_eq!(
+            par(5_097_600),
+            ("1970-03-01".to_string(), "000000".to_string())
+        );
+    }
+
+    #[test]
+    fn inicio_de_era_tem_doe_zero() {
+        // 2000-03-01 abre uma era de 400 anos (doe=0):
+        // o termo final de yoe é 0/146_096 aqui, e a
+        // troca do `-` por `/` dividiria por zero.
+        assert_eq!(
+            par(951_868_800),
+            ("2000-03-01".to_string(), "000000".to_string())
+        );
+    }
+
+    #[test]
     fn ano_2000_tem_29_de_fevereiro() {
         assert_eq!(
             par(951_782_400),

@@ -185,5 +185,58 @@ ganha o algoritmo de data como função pura
 processo pros caminhos de `main`
 (`tests/runner_processo.rs`); e os roteiros c2s/s2s
 são avaliados na linha lenta contra
-`tests/burburinho.rs`, em shards. O resultado fica
-no fim desta seção quando o ciclo fechar.
+`tests/burburinho.rs`, em shards.
+
+**Resultado (fechamento do #28).** 204 mutantes nas
+quatro fatias: 150 pegos, 28 inviáveis, 4 detectados
+por não-terminação (verificados à mão) e 22 nomeados
+abaixo — nenhum sem explicação.
+
+- `rodada/contrato.rs` — 26: 23 pegos (um deles, o
+  `==`→`!=` das capacidades, classificado timeout
+  pela ferramenta sob carga e morto à mão), 3
+  inviáveis, 0 escapados. Os dublês novos incluem a
+  régua de repetição do disco: Timeout repete e
+  passa, erro seco não repete, Timeout sempre esgota
+  relatando as tentativas.
+- `bin/runner.rs` — 94: 88 pegos; 4 de `i += 1`→`-=`
+  no laço de argumentos detectados por laço infinito
+  (provado à mão: o mutante trava, o original sai 0);
+  2 equivalentes provados — o ramo `else` de `era`
+  em `de_epoch` é inalcançável pra qualquer entrada
+  (segundos são `u64`, logo `z` é sempre positivo).
+  As datas discriminantes de `yoe` (1970-03-01 e o
+  `doe=0` de 2000-03-01) foram achadas por varredura
+  exaustiva do algoritmo.
+- `rodada/c2s.rs` — 58: 27 pegos (3 deles à mão, nas
+  trilhas dos próprios SUTs: a prioridade `−1` do C7
+  no Prosody e no ejabberd, e o `>=` do arquivo no
+  ejabberd), 17 inviáveis, 14 nomeados: 10 da guarda
+  de repetição do handshake (linhas 408–429 de
+  `conectar`/`retomar` — só observável quando o
+  handshake TLS falha de verdade, a falha
+  intermitente do burburinho#65 que a bancada
+  caixa-preta não injeta), 2 de `erro_agente`
+  (o texto Debug do erro, prosa de evidência), 1 do
+  C8 (`&&`→`||` entre as duas metades da retomada —
+  só discrimina se o SUT errar exatamente uma das
+  metades, o que a bancada não injeta) e 1 provado
+  escapado à mão: a prioridade `−1`→`1` do C7 no
+  Openfire não muda a célula, porque a célula dele
+  já é a divergência nomeada dos carbons.
+- `rodada/s2s.rs` — 26: 12 pegos (os 3 `!=`→`==` do
+  caminho EXTERNAL mortos à mão, um por SUT), 8
+  inviáveis, 6 nomeados — a mesma guarda de
+  repetição do handshake em
+  `conectar_alice_burburinho`.
+
+**Armadilha de ambiente medida neste ciclo:** com o
+`TMPDIR` da mutação em disco (overlay), o C5 do
+Burburinho reprova na linha de base — a entrega
+offline não pousa em 5 tentativas (68 s contra 15 s
+em tmpfs), porque o diretório da instância
+bind-montado no contêiner cai no overlay e o
+armazenamento do SUT arrasta. A bancada de mutação
+roda com `TMPDIR` em tmpfs dedicado
+(`~/mutantes-ram`, 3 GB, montado na sessão; a VM
+nova pede a montagem de novo).

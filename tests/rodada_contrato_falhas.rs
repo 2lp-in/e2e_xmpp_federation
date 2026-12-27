@@ -488,3 +488,176 @@ fn capacidades_divergentes_reprovam_o_primeiro_item() {
     );
     assert_falha(&t, ITEM_CAPACIDADES);
 }
+
+/// Endereços válidos, mas o host vazio: o item
+/// reprova pelo primeiro termo do `&&` — com `||`
+/// ele passaria pelos outros dois.
+struct EnderecosSemHost(Base);
+
+impl Driver for EnderecosSemHost {
+    fn provisionar(&mut self, pedido: &Pedido) -> Result<(), ErroDriver> {
+        self.0.provisionar(pedido)
+    }
+    fn criar_conta(&mut self, usuario: &str, senha: &str) -> Result<(), ErroDriver> {
+        self.0.criar_conta(usuario, senha)
+    }
+    fn enderecos(&self) -> Result<Enderecos, ErroDriver> {
+        let mut e = self.0.enderecos()?;
+        e.host = String::new();
+        Ok(e)
+    }
+    fn ler_disco(&mut self) -> Result<AnuncioDisco, ErroDriver> {
+        self.0.ler_disco()
+    }
+    fn coletar_logs(&self) -> Result<Vec<LinhaLog>, ErroDriver> {
+        self.0.coletar_logs()
+    }
+    fn desmontar(&mut self) -> Result<ProvaDesmontagem, ErroDriver> {
+        self.0.desmontar()
+    }
+    fn capacidades(&self) -> &Capacidades {
+        self.0.capacidades()
+    }
+}
+
+#[test]
+fn host_vazio_reprova_o_item_enderecos() {
+    let t = rodada(Box::new(EnderecosSemHost(Base::novo())), None);
+    assert_falha(&t, ITEM_ENDERECOS);
+}
+
+/// Falta a porta direta que o pedido exige
+/// (direct_tls): `presentes` é falso, mas as portas
+/// presentes são distintas — o item reprova pelo
+/// termo do meio do `&&`; com `||` passaria.
+struct EnderecosSemPortaDireta(Base);
+
+impl Driver for EnderecosSemPortaDireta {
+    fn provisionar(&mut self, pedido: &Pedido) -> Result<(), ErroDriver> {
+        self.0.provisionar(pedido)
+    }
+    fn criar_conta(&mut self, usuario: &str, senha: &str) -> Result<(), ErroDriver> {
+        self.0.criar_conta(usuario, senha)
+    }
+    fn enderecos(&self) -> Result<Enderecos, ErroDriver> {
+        let mut e = self.0.enderecos()?;
+        e.c2s_direct_tls = None;
+        Ok(e)
+    }
+    fn ler_disco(&mut self) -> Result<AnuncioDisco, ErroDriver> {
+        self.0.ler_disco()
+    }
+    fn coletar_logs(&self) -> Result<Vec<LinhaLog>, ErroDriver> {
+        self.0.coletar_logs()
+    }
+    fn desmontar(&mut self) -> Result<ProvaDesmontagem, ErroDriver> {
+        self.0.desmontar()
+    }
+    fn capacidades(&self) -> &Capacidades {
+        self.0.capacidades()
+    }
+}
+
+#[test]
+fn porta_direta_ausente_reprova_o_item_enderecos() {
+    let t = rodada(Box::new(EnderecosSemPortaDireta(Base::novo())), None);
+    assert_falha(&t, ITEM_ENDERECOS);
+}
+
+/// A régua de repetição do disco (ticket #35) sob
+/// três dublês: o predicado repete SÓ o erro de
+/// código ERR_DISCO com "Timeout" no texto.
+#[derive(Clone, Copy)]
+enum ModoDisco {
+    /// Erro de Timeout na primeira leitura, anúncio
+    /// são na segunda: a repetição salva o item.
+    TimeoutDepoisOk,
+    /// Erro seco (sem Timeout) na primeira, anúncio
+    /// são na segunda: sem repetição, o item reprova
+    /// na primeira tentativa.
+    SecoDepoisOk,
+    /// Timeout sempre: esgota as tentativas e a
+    /// falha relata o número delas.
+    TimeoutSempre,
+}
+
+struct DiscoCondicional {
+    base: Base,
+    chamadas: usize,
+    modo: ModoDisco,
+}
+
+impl Driver for DiscoCondicional {
+    fn provisionar(&mut self, pedido: &Pedido) -> Result<(), ErroDriver> {
+        self.base.provisionar(pedido)
+    }
+    fn criar_conta(&mut self, usuario: &str, senha: &str) -> Result<(), ErroDriver> {
+        self.base.criar_conta(usuario, senha)
+    }
+    fn enderecos(&self) -> Result<Enderecos, ErroDriver> {
+        self.base.enderecos()
+    }
+    fn ler_disco(&mut self) -> Result<AnuncioDisco, ErroDriver> {
+        self.chamadas += 1;
+        match self.modo {
+            ModoDisco::TimeoutSempre => {
+                Err(ErroDriver::Disco("Timeout esperando o anúncio".to_string()))
+            }
+            ModoDisco::TimeoutDepoisOk if self.chamadas == 1 => {
+                Err(ErroDriver::Disco("Timeout esperando o anúncio".to_string()))
+            }
+            ModoDisco::SecoDepoisOk if self.chamadas == 1 => {
+                Err(ErroDriver::Disco("falha seca de leitura".to_string()))
+            }
+            _ => self.base.ler_disco(),
+        }
+    }
+    fn coletar_logs(&self) -> Result<Vec<LinhaLog>, ErroDriver> {
+        self.base.coletar_logs()
+    }
+    fn desmontar(&mut self) -> Result<ProvaDesmontagem, ErroDriver> {
+        self.base.desmontar()
+    }
+    fn capacidades(&self) -> &Capacidades {
+        self.base.capacidades()
+    }
+}
+
+fn rodada_disco(modo: ModoDisco) -> TrilhaResultado {
+    rodada(
+        Box::new(DiscoCondicional {
+            base: Base::novo(),
+            chamadas: 0,
+            modo,
+        }),
+        None,
+    )
+}
+
+#[test]
+fn disco_com_timeout_repete_e_passa() {
+    let t = rodada_disco(ModoDisco::TimeoutDepoisOk);
+    assert_passa(&t, ITEM_DISCO);
+}
+
+#[test]
+fn disco_com_erro_seco_nao_repete_e_reprova_na_primeira() {
+    let t = rodada_disco(ModoDisco::SecoDepoisOk);
+    assert_falha(&t, ITEM_DISCO);
+    let r = format!("{:?}", resultado(&t, ITEM_DISCO));
+    assert!(
+        !r.contains("após"),
+        "falha de primeira tentativa não relata repetições: {r}"
+    );
+}
+
+#[test]
+fn disco_com_timeout_sempre_esgota_e_relata_as_tentativas() {
+    let t = rodada_disco(ModoDisco::TimeoutSempre);
+    assert_falha(&t, ITEM_DISCO);
+    let r = format!("{:?}", resultado(&t, ITEM_DISCO));
+    assert!(
+        r.contains("após"),
+        "falha esgotada relata as tentativas: {r}"
+    );
+}
