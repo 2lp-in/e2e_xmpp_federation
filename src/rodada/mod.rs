@@ -596,3 +596,186 @@ pub fn escrever_pacote(
     }
     Ok(pacote)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn trilha(nome: &str, celulas: Vec<Celula>) -> TrilhaResultado {
+        TrilhaResultado {
+            nome: nome.to_string(),
+            sut: "SUT de unidade".to_string(),
+            celulas,
+            logs: Vec::new(),
+            disco: None,
+            desmontagem: None,
+        }
+    }
+
+    #[test]
+    fn vias_tem_os_rotulos_da_matriz() {
+        assert_eq!(Via::C2s.rotulo(), "c2s");
+        assert_eq!(Via::S2s.rotulo(), "s2s");
+        assert_eq!(Via::Contrato.rotulo(), "contrato");
+    }
+
+    #[test]
+    fn resultado_tem_rotulo_por_variante() {
+        assert_eq!(Resultado::Passa.rotulo(), "passa");
+        assert_eq!(Resultado::Falha("x".into()).rotulo(), "falha");
+        assert_eq!(
+            Resultado::Divergencia {
+                ticket: "dono#1",
+                detalhe: "d".into()
+            }
+            .rotulo(),
+            "divergência nomeada (dono#1)"
+        );
+        assert_eq!(
+            Resultado::NaoSuportado("d".into()).rotulo(),
+            "não suportado (declarado)"
+        );
+        assert_eq!(
+            Resultado::SemImplementacao("d".into()).rotulo(),
+            "sem implementação"
+        );
+        assert_eq!(
+            Resultado::AguardandoSut("d".into()).rotulo(),
+            "aguardando SUT"
+        );
+        assert_eq!(Resultado::NaoSeAplica("d".into()).rotulo(), "não se aplica");
+        assert_eq!(Resultado::NaoExecutado.rotulo(), "não executado");
+    }
+
+    #[test]
+    fn resultado_detalhe_so_nas_variantes_com_texto() {
+        assert_eq!(Resultado::Falha("erro".into()).detalhe(), Some("erro"));
+        assert_eq!(
+            Resultado::Divergencia {
+                ticket: "dono#1",
+                detalhe: "det".into()
+            }
+            .detalhe(),
+            Some("det")
+        );
+        assert_eq!(Resultado::NaoSuportado("n".into()).detalhe(), Some("n"));
+        assert_eq!(Resultado::SemImplementacao("s".into()).detalhe(), Some("s"));
+        assert_eq!(Resultado::AguardandoSut("a".into()).detalhe(), Some("a"));
+        assert_eq!(Resultado::NaoSeAplica("x".into()).detalhe(), Some("x"));
+        assert_eq!(Resultado::Passa.detalhe(), None);
+        assert_eq!(Resultado::NaoExecutado.detalhe(), None);
+    }
+
+    #[test]
+    fn trilhas_tem_os_nomes_de_pacote() {
+        assert_eq!(Trilha::ContratoFalso.nome(), "contrato:falso");
+        assert_eq!(Trilha::C2sProsody.nome(), "c2s:prosody");
+        assert_eq!(Trilha::S2sBurburinho.nome(), "s2s:burburinho");
+        assert_eq!(Trilha::Federacao.nome(), "s2s:federacao");
+    }
+
+    #[test]
+    fn trilha_resultado_aponta_a_primeira_falha() {
+        let limpa = trilha("c2s:x", vec![Celula::passa("C1", Via::C2s, "ev")]);
+        assert!(!limpa.tem_falha());
+        assert_eq!(limpa.primeira_falha(), None);
+        let suja = trilha(
+            "c2s:y",
+            vec![
+                Celula::passa("C1", Via::C2s, "ev"),
+                Celula::falha("C5", Via::C2s, "boom"),
+                Celula::falha("C6", Via::C2s, "boom 2"),
+            ],
+        );
+        assert!(suja.tem_falha());
+        assert_eq!(suja.primeira_falha(), Some("C5"));
+    }
+
+    #[test]
+    fn rodada_falha_codigo_e_busca_de_trilha() {
+        let limpa = Rodada {
+            trilhas: vec![trilha("c2s:x", vec![Celula::passa("C1", Via::C2s, "ev")])],
+            parada: None,
+        };
+        assert!(!limpa.tem_falha());
+        assert_eq!(limpa.codigo_saida(), 0);
+        let suja = Rodada {
+            trilhas: vec![
+                trilha("c2s:x", vec![Celula::passa("C1", Via::C2s, "ev")]),
+                trilha("c2s:y", vec![Celula::falha("C5", Via::C2s, "boom")]),
+            ],
+            parada: None,
+        };
+        assert!(suja.tem_falha());
+        assert_eq!(suja.codigo_saida(), 1);
+        assert_eq!(suja.trilha("c2s:y").map(|t| t.nome.as_str()), Some("c2s:y"));
+        assert!(suja.trilha("c2s:z").is_none());
+        let parada = Rodada {
+            trilhas: vec![trilha("c2s:x", vec![Celula::passa("C1", Via::C2s, "ev")])],
+            parada: Some(("c2s:x".to_string(), "C5")),
+        };
+        assert!(parada.tem_falha(), "a parada registrada é falha da rodada");
+        assert_eq!(parada.codigo_saida(), 1);
+    }
+
+    #[test]
+    fn repeticao_para_no_teto_exato_e_so_no_prazo() {
+        // Erro de prazo sempre: exatamente MAX_TENTATIVAS
+        // tentativas — nem uma a mais (a fronteira é `<`).
+        let r: Result<((), u32), (String, u32)> =
+            com_repeticao(|e: &String| e == "prazo", |_| Err("prazo".to_string()));
+        assert_eq!(r, Err(("prazo".to_string(), MAX_TENTATIVAS)));
+        // Erro fora do prazo: uma tentativa só.
+        let r: Result<((), u32), (String, u32)> =
+            com_repeticao(|e: &String| e == "prazo", |_| Err("seco".to_string()));
+        assert_eq!(r, Err(("seco".to_string(), 1)));
+        // Sucesso na terceira: devolve o valor e o número.
+        let r: Result<(u32, u32), (String, u32)> = com_repeticao(
+            |e: &String| e == "prazo",
+            |n| {
+                if n < 3 {
+                    Err("prazo".to_string())
+                } else {
+                    Ok(n * 10)
+                }
+            },
+        );
+        assert_eq!(r, Ok((30, 3)));
+    }
+
+    #[test]
+    fn roteiro_para_na_primeira_falha_e_marca_o_resto() {
+        let mut r = Roteiro::novo(());
+        assert!(!r.parou());
+        r.passo("C1", Via::C2s, |_| Ok("ev".to_string()));
+        assert!(!r.parou());
+        r.passo("C5", Via::C2s, |_| Err("boom".to_string()));
+        assert!(r.parou());
+        r.passo("C6", Via::C2s, |_| Ok("não roda".to_string()));
+        assert_eq!(r.celulas.len(), 3);
+        assert_eq!(r.celulas[2].resultado, Resultado::NaoExecutado);
+    }
+
+    #[test]
+    fn placar_lista_presentes_canonicas_e_extras() {
+        let rodada = Rodada {
+            trilhas: vec![trilha(
+                "c2s:x",
+                vec![
+                    Celula::passa("C1", Via::C2s, "ev"),
+                    Celula::falha("MUC1", Via::C2s, "boom"),
+                ],
+            )],
+            parada: None,
+        };
+        let p = placar_matriz(&rodada);
+        assert!(p.contains("| função | c2s:x |"), "{p}");
+        assert!(p.contains("| C1 |"), "{p}");
+        assert!(
+            p.contains("| MUC1 |"),
+            "extra fora da ordem canônica entra: {p}"
+        );
+        assert!(p.contains("passa") && p.contains("falha"), "{p}");
+        assert!(!p.contains("| C8 |"), "ausente não vira linha: {p}");
+    }
+}
