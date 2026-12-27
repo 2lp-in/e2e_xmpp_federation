@@ -483,10 +483,7 @@ mod tests {
 
     #[test]
     fn erro_de_outra_natureza_aborta_na_primeira() {
-        let (conectar, chamadas) = roteiro(vec![
-            Err("autenticação recusada".to_string()),
-            Ok(()),
-        ]);
+        let (conectar, chamadas) = roteiro(vec![Err("autenticação recusada".to_string()), Ok(())]);
         let r = conectar_com_repeticao(&cfg(), conectar);
         let erro = r.expect_err("erro de outra natureza não repete");
         assert!(erro.contains("tentativa 1"), "{erro}");

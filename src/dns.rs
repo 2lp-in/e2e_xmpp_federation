@@ -361,7 +361,8 @@ mod tests {
             pos += 2;
             let tipo = u16::from_be_bytes([resp[pos], resp[pos + 1]]);
             let classe = u16::from_be_bytes([resp[pos + 2], resp[pos + 3]]);
-            let ttl = u32::from_be_bytes([resp[pos + 4], resp[pos + 5], resp[pos + 6], resp[pos + 7]]);
+            let ttl =
+                u32::from_be_bytes([resp[pos + 4], resp[pos + 5], resp[pos + 6], resp[pos + 7]]);
             let rdlen = u16::from_be_bytes([resp[pos + 8], resp[pos + 9]]) as usize;
             pos += 10;
             out.push((tipo, classe, ttl, resp[pos..pos + rdlen].to_vec()));
@@ -483,7 +484,11 @@ mod tests {
         let t = tabela_padrao();
         let q = consulta(13, "alfa.test", 28);
         let resp = responder(&t, &q).expect("tem resposta");
-        assert_eq!(cabecalho(&resp), (13, 0x8180, 1, 0), "AAAA sem IPv6 na bancada");
+        assert_eq!(
+            cabecalho(&resp),
+            (13, 0x8180, 1, 0),
+            "AAAA sem IPv6 na bancada"
+        );
         let q = consulta(14, "naoexiste.test", 28);
         let resp = responder(&t, &q).expect("tem resposta");
         assert_eq!(cabecalho(&resp), (14, 0x8183, 1, 0));
@@ -526,14 +531,20 @@ mod tests {
     #[test]
     fn srv_de_sem_direto_devolve_o_starttls_e_direto_devolve_none() {
         let t = tabela_padrao();
-        assert_eq!(t.srv_de("beta.test"), Some(("srv.beta.test".to_string(), 5269)));
+        assert_eq!(
+            t.srv_de("beta.test"),
+            Some(("srv.beta.test".to_string(), 5269))
+        );
         assert_eq!(t.srv_direto_de("beta.test"), None);
     }
 
     #[test]
     fn srv_de_com_direto_continua_devolvendo_o_starttls() {
         let t = tabela_padrao();
-        assert_eq!(t.srv_de("alfa.test"), Some(("srv.alfa.test".to_string(), 5269)));
+        assert_eq!(
+            t.srv_de("alfa.test"),
+            Some(("srv.alfa.test".to_string(), 5269))
+        );
         assert_eq!(
             t.srv_direto_de("alfa.test"),
             Some(("srv.alfa.test".to_string(), 5270))
@@ -584,10 +595,10 @@ mod tests {
         let mut buf = [0u8; 2048];
         while std::time::Instant::now() < limite {
             let _ = cliente.send(pacote);
-            if let Ok(n) = cliente.recv(&mut buf) {
-                if n > 0 {
-                    return false;
-                }
+            if let Ok(n) = cliente.recv(&mut buf)
+                && n > 0
+            {
+                return false;
             }
         }
         true
@@ -601,7 +612,9 @@ mod tests {
             .set_read_timeout(Some(Duration::from_millis(200)))
             .expect("prazo de leitura");
         let destino: SocketAddr = "127.0.0.1:53".parse().unwrap();
-        cliente.connect(destino).expect("cliente conecta no respondedor");
+        cliente
+            .connect(destino)
+            .expect("cliente conecta no respondedor");
         let pacote = consulta(0x1234, "_xmpp-server._tcp.alfa.test", 33);
 
         let mut dns = DnsBancada::iniciar(&t).expect("respondedor sobe");
