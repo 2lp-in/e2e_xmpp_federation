@@ -257,3 +257,17 @@ sob a carga alta sustentada das frentes paralelas
 medido duas vezes — a suíte é verde na árvore real
 com a máquina quieta. A dívida está registrada no
 ticket #25, com o critério de aceite dela.
+
+### Fechamento da dívida (#25) — desenho
+
+O arquivo foi reescrito pelo #39 (driver
+conteinerizado): a dívida segue o código atual, que
+tem 71 mutantes. O fechamento avalia as duas
+linhas: a rápida, com testes de unidade no próprio
+arquivo pras funções puras e pro estado não
+provisionado do driver (incluindo a extração do
+sorteio das quatro portas de `subir_instancia` pra
+`sortear_portas()`, sem mudar comportamento), e a
+lenta, com a mesma lista avaliada contra a rodada
+real de `tests/burburinho.rs`. O que escapar das
+duas fica nomeado no laudo do #25, um a um.
