@@ -166,6 +166,33 @@ evidência com contingência. O restante do diff
 (agente, drivers, runner) segue a dívida de mutação
 já registrada pros tickets anteriores.
 
+### Fechamento da dívida (#30) — desenho
+
+A dívida dos 28 escapados se fecha por família, com
+teste determinístico na linha rápida (o aceite do
+ticket #30):
+
+- **(a) Formato de fio:** suíte de unidade do
+  respondedor com pacotes montados à mão e
+  conferência byte a byte da resposta (id, flags,
+  rcode, contagens, eco da pergunta, TTL e o rdata
+  SRV em formato de fio), incluindo os pacotes
+  truncados e o ponteiro de compressão na pergunta.
+- **(b) Contingência e ciclo de vida:** `srv_de` e
+  `srv_direto_de` exercitados sem SRV de TLS direto
+  registrado e com ele; o respondedor observado por
+  UDP cru antes e depois de `parar` e do Drop.
+- **(c) Guarda de repetição:** o laço de
+  `conectar_burburinho` sobre uma função de conexão
+  injetável, com roteiros de falha de handshake,
+  falha de outra natureza e sucesso após repetições.
+- **(d) Evidência com contingência:** o predicado de
+  `caminho_dos_logs` e o combinador de provas de
+  `encerrar` com tabela-verdade em unidade.
+
+Equivalências que sobrevivam à medição voltam
+nomeadas no laudo do #30, com a justificativa.
+
 ## Fora desta rodada, nomeado
 
 - S5, S6 e S7 contra SUT×SUT (a rodada com o peer já
