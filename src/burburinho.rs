@@ -858,3 +858,146 @@ fn rabo_logs_conteiner(nome: &str) -> String {
         Err(e) => format!("(log indisponível: {e})"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pem_e_byte_a_byte_com_quebra_em_64() {
+        assert_eq!(
+            pem("TESTE", &[0, 0, 0]),
+            "-----BEGIN TESTE-----\nAAAA\n-----END TESTE-----\n"
+        );
+        // 49 bytes viram 68 caracteres de base64:
+        // uma linha de 64 e outra de 4.
+        let p = pem("X", &[7u8; 49]);
+        let linhas: Vec<&str> = p.lines().collect();
+        assert_eq!(linhas.len(), 4);
+        assert_eq!(linhas[1].len(), 64);
+        assert_eq!(linhas[2].len(), 4);
+    }
+
+    #[test]
+    fn ler_logs_enumera_a_partir_de_um_e_ausente_e_vazio() {
+        let dir = std::env::temp_dir().join(format!("e2e-burb-testes-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("dir de teste");
+        let log = dir.join("instancia.log");
+        fs::write(&log, "primeira\nsegunda\nterceira\n").expect("escreve log");
+        let linhas = ler_logs_do_arquivo(&log);
+        assert_eq!(
+            linhas,
+            vec![
+                LinhaLog { instante: 1, texto: "primeira".to_string() },
+                LinhaLog { instante: 2, texto: "segunda".to_string() },
+                LinhaLog { instante: 3, texto: "terceira".to_string() },
+            ]
+        );
+        assert!(ler_logs_do_arquivo(&dir.join("nao-existe.log")).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn porta_livre_esta_fora_da_faixa_baixa_e_liga() {
+        let p = porta_livre().expect("sorteia");
+        assert!(p > 1024, "porta {p}");
+        assert!(TcpListener::bind(("127.0.0.1", p)).is_ok(), "porta {p} livre");
+    }
+
+    #[test]
+    fn sortear_portas_devolve_quatro_distintas_e_livres() {
+        let portas = sortear_portas().expect("sorteia as quatro");
+        let distintas: HashSet<u16> = portas.iter().copied().collect();
+        assert_eq!(distintas.len(), 4);
+        for p in portas {
+            assert!(p > 1024, "porta {p}");
+            assert!(TcpListener::bind(("127.0.0.1", p)).is_ok(), "porta {p} livre");
+        }
+    }
+
+    #[test]
+    fn comando_texto_devolve_a_saida_e_o_erro_nomeia_a_saida() {
+        assert_eq!(comando_texto("echo", &["ola"], None).expect("echo"), "ola");
+        let erro = comando_texto("false", &[], None).expect_err("false sai 1");
+        assert!(erro.contains("saiu"), "{erro}");
+    }
+
+    #[test]
+    fn localizar_fonte_e_raiz_cache_apontam_pros_lugares_reais() {
+        let fonte = localizar_fonte().expect("a fonte está no layout da fábrica");
+        assert!(fonte.join(".git").exists(), "{}", fonte.display());
+        let cache = raiz_cache().expect("cache");
+        assert!(cache.is_absolute());
+        assert!(
+            cache.ends_with("e2e-xmpp-federation/burburinho"),
+            "{}",
+            cache.display()
+        );
+    }
+
+    #[test]
+    fn fonte_propria_emite_der_e_folha_de_verdade() {
+        let fonte = FonteCa::Propria(Box::new(CaBancada::nova()));
+        let der = fonte.der();
+        assert!(der.len() > 100 && der[0] == 0x30, "DER de CA real");
+        for cenario in [
+            CenarioCertificado::CaBancada,
+            CenarioCertificado::EstiloLetsEncrypt,
+            CenarioCertificado::Autoassinado,
+        ] {
+            let (cadeia, chave) = fonte.folha("alfa.test", cenario);
+            assert!(!cadeia.is_empty(), "cadeia com a folha emitida");
+            assert!(cadeia[0].as_ref().len() > 100, "certificado real");
+            assert!(chave.secret_der().len() > 50, "chave real");
+        }
+    }
+
+    #[test]
+    fn driver_novo_nao_tem_artefato_e_recusa_o_fluxo() {
+        let mut d = BurburinhoDriver::novo();
+        assert_eq!(d.commit_sob_teste(), None);
+        assert_eq!(d.hash_binario(), None);
+        assert!(d.ca_der().len() > 100, "a CA própria existe desde o novo");
+        assert!(d.enderecos().is_err());
+        assert!(d.ler_disco().is_err());
+        assert!(d.criar_conta("alice", "senha").is_err());
+        assert!(d.desmontar().is_err());
+        assert!(d.coletar_logs().expect("logs de quem não subiu").is_empty());
+    }
+
+    #[test]
+    fn driver_da_rede_usa_a_ca_da_rede() {
+        let rede = Rede::nova();
+        let d = BurburinhoDriver::da_rede(&rede);
+        assert_eq!(d.ca_der(), rede.ca_der());
+        let d = BurburinhoDriver::da_rede_com_dns(&rede, TabelaDns::nova());
+        assert_eq!(d.ca_der(), rede.ca_der());
+    }
+
+    #[test]
+    fn registrar_srv_entra_na_tabela_compartilhada_da_rodada() {
+        let rede = Rede::nova();
+        let tabela = TabelaDns::nova();
+        let d = BurburinhoDriver::da_rede_com_dns(&rede, tabela.clone());
+        d.registrar_srv("remoto.test", "alvo.remoto.test", 5269, 5270);
+        assert_eq!(
+            tabela.srv_de("remoto.test"),
+            Some(("alvo.remoto.test".to_string(), 5269))
+        );
+        assert_eq!(
+            tabela.srv_direto_de("remoto.test"),
+            Some(("alvo.remoto.test".to_string(), 5270))
+        );
+    }
+
+    #[test]
+    fn criar_conta_cli_sem_imagem_e_erro_de_conta() {
+        let dir = std::env::temp_dir();
+        let erro = criar_conta_cli("", &dir, &dir.join("cfg.toml"), "alice", "alfa.test", "senha")
+            .expect_err("sem imagem não cria");
+        assert!(
+            matches!(erro, ErroDriver::Conta(ref m) if m.contains("imagem")),
+            "{erro:?}"
+        );
+    }
+}
