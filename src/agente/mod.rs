@@ -121,6 +121,22 @@ impl std::fmt::Debug for Agente {
     }
 }
 
+/// O `id` do `<occupant-id>` (XEP-0421) carimbado numa
+/// stanza de sala, quando ele está lá: é o atributo
+/// `id` do elemento, nunca o corpo — o elemento sai
+/// auto-fechado do serviço.
+pub fn occupant_id_de(xml: &str) -> Option<String> {
+    let i = xml.find("<occupant-id")?;
+    atributo(&xml[i..], "id")
+}
+
+/// Um occupant-id é opaco na régua do aceite do
+/// degrau: 64 dígitos hexadecimais, sem JID legível
+/// dentro — ninguém deduz o endereço real dele.
+pub fn occupant_id_opaco(id: &str) -> bool {
+    id.len() == 64 && id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
 fn texto_elemento(xml: &str) -> String {
     let Some(i) = xml.find('>') else {
         return String::new();
@@ -924,6 +940,351 @@ impl Agente {
         Ok(el)
     }
 
+    /// Entra numa sala apresentando a senha dela no
+    /// `<x>` de entrada (`<password>`), quando há.
+    pub fn entrar_sala_com_senha(
+        &mut self,
+        sala: &str,
+        apelido: &str,
+        senha: Option<&str>,
+    ) -> Result<String, ErroAgente> {
+        let ocupante = format!("{sala}/{apelido}");
+        let password = senha
+            .map(|s| format!("<password>{}</password>", escapar(s)))
+            .unwrap_or_default();
+        self.enviar_bruto(
+            &format!(
+                "<presence to='{ocupante}'><x xmlns='http://jabber.org/protocol/muc'>{password}</x></presence>"
+            ),
+            "MUC2",
+        )?;
+        self.esperar_elemento("MUC2", |el| {
+            el.contains("<presence")
+                && atributo(el, "from").as_deref() == Some(ocupante.as_str())
+                && atributo(el, "type").is_none()
+                && el.contains("http://jabber.org/protocol/muc#user")
+        })
+    }
+
+    /// Tenta entrar numa sala e devolve a stanza que
+    /// decide a tentativa — a autopresença de sucesso
+    /// ou a presença de erro da porta (sala só de
+    /// membros, senha, banimento): quem chama lê a
+    /// forma e o erro nomeado nela.
+    pub fn tentar_entrar_sala(&mut self, sala: &str, apelido: &str) -> Result<String, ErroAgente> {
+        let ocupante = format!("{sala}/{apelido}");
+        self.enviar_bruto(
+            &format!(
+                "<presence to='{ocupante}'><x xmlns='http://jabber.org/protocol/muc'/></presence>"
+            ),
+            "MUC5",
+        )?;
+        self.esperar_elemento("MUC5", |el| {
+            el.contains("<presence")
+                && atributo(el, "from").as_deref() == Some(ocupante.as_str())
+                && (atributo(el, "type").is_none()
+                    || atributo(el, "type").as_deref() == Some("error"))
+        })
+    }
+
+    /// Fala de grupo (XEP-0045): `groupchat` endereçado
+    /// ao JID bare da sala.
+    pub fn enviar_grupo(&mut self, sala: &str, corpo: &str) -> Result<(), ErroAgente> {
+        let id = self.proximo_id("grupo");
+        self.enviar_bruto(
+            &format!(
+                "<message to='{sala}' type='groupchat' id='{id}'><body>{}</body></message>",
+                escapar(corpo)
+            ),
+            "MUC4",
+        )
+    }
+
+    /// Espera a reflexão de uma fala de grupo: a
+    /// mensagem `groupchat` vinda de `sala/nick` com o
+    /// corpo dado — a forma que todos os ocupantes
+    /// recebem, remetente incluído.
+    pub fn esperar_grupo(
+        &mut self,
+        sala: &str,
+        nick: &str,
+        corpo: &str,
+    ) -> Result<String, ErroAgente> {
+        let de = format!("{sala}/{nick}");
+        let alvo = format!("<body>{}</body>", escapar(corpo));
+        self.esperar_elemento("MUC4", |el| {
+            el.contains("<message")
+                && atributo(el, "type").as_deref() == Some("groupchat")
+                && atributo(el, "from").as_deref() == Some(de.as_str())
+                && el.contains(&alvo)
+        })
+    }
+
+    /// Espera o histórico ao entrar: cada corpo dado,
+    /// na ordem, como fala refletida com o `<delay>`
+    /// do instante original (XEP-0203) — é o carimbo
+    /// que separa conversa passada de conversa ao vivo.
+    pub fn esperar_historico(
+        &mut self,
+        sala: &str,
+        nick: &str,
+        corpos: &[&str],
+    ) -> Result<Vec<String>, ErroAgente> {
+        let mut lidas = Vec::new();
+        for corpo in corpos {
+            let de = format!("{sala}/{nick}");
+            let alvo = format!("<body>{}</body>", escapar(corpo));
+            let el = self.esperar_elemento("MUC4", |el| {
+                el.contains("<message")
+                    && atributo(el, "from").as_deref() == Some(de.as_str())
+                    && el.contains(&alvo)
+                    && el.contains("<delay")
+            })?;
+            lidas.push(el);
+        }
+        Ok(lidas)
+    }
+
+    /// Grava a configuração da sala pelo formulário do
+    /// dono com os campos dados além do `FORM_TYPE` —
+    /// a forma genérica da qual `tornar_persistente` é
+    /// o caso de um campo só.
+    pub fn configurar_sala(
+        &mut self,
+        sala: &str,
+        campos: &[(&str, &str)],
+    ) -> Result<String, ErroAgente> {
+        let id = self.proximo_id("cfg");
+        let mut form = String::from(
+            "<x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/muc#roomconfig</value></field>",
+        );
+        for (var, valor) in campos {
+            form.push_str(&format!(
+                "<field var='{var}'><value>{}</value></field>",
+                escapar(valor)
+            ));
+        }
+        form.push_str("</x>");
+        self.enviar_bruto(
+            &format!(
+                "<iq type='set' id='{id}' to='{sala}'><query xmlns='http://jabber.org/protocol/muc#owner'>{form}</query></iq>"
+            ),
+            "MUC5",
+        )?;
+        let el = self.esperar_elemento("MUC5", |el| {
+            el.contains("<iq") && atributo(el, "id").as_deref() == Some(id.as_str())
+        })?;
+        if atributo(&el, "type").as_deref() == Some("error") {
+            return Err(ErroAgente::novo(
+                "MUC5",
+                "ERR_ASSERCAO",
+                format!("configuração recusada em {sala}: {el}"),
+            ));
+        }
+        Ok(el)
+    }
+
+    /// Um `set` do `muc#admin` com um item cru dentro:
+    /// devolve a resposta como veio, pra quem chama
+    /// distinguir o resultado do erro nomeado (a
+    /// tentativa sem privilégio é medida, não exceção).
+    fn administrar(&mut self, sala: &str, item: &str) -> Result<String, ErroAgente> {
+        let id = self.proximo_id("admin");
+        self.enviar_bruto(
+            &format!(
+                "<iq type='set' id='{id}' to='{sala}'><query xmlns='http://jabber.org/protocol/muc#admin'>{item}</query></iq>"
+            ),
+            "MUC5",
+        )?;
+        self.esperar_elemento("MUC5", |el| {
+            el.contains("<iq") && atributo(el, "id").as_deref() == Some(id.as_str())
+        })
+    }
+
+    /// Concede (ou revoga, com `none`) a afiliação de
+    /// um JID pelo `muc#admin`; erro do serviço é erro
+    /// do agente.
+    pub fn definir_afiliacao(
+        &mut self,
+        sala: &str,
+        jid: &str,
+        afiliacao: &str,
+    ) -> Result<String, ErroAgente> {
+        let el = self.administrar(
+            sala,
+            &format!("<item jid='{jid}' affiliation='{afiliacao}'/>"),
+        )?;
+        if atributo(&el, "type").as_deref() == Some("error") {
+            return Err(ErroAgente::novo(
+                "MUC5",
+                "ERR_ASSERCAO",
+                format!("afiliação {afiliacao} de {jid} recusada em {sala}: {el}"),
+            ));
+        }
+        Ok(el)
+    }
+
+    /// Aplica um papel a um ocupante pelo nick no
+    /// `muc#admin` (`none` é o kick) e devolve a
+    /// resposta como veio: a recusa `forbidden` de
+    /// quem não tem privilégio é fato medido por quem
+    /// chama, não erro do instrumento.
+    pub fn tentar_definir_papel(
+        &mut self,
+        sala: &str,
+        nick: &str,
+        papel: &str,
+    ) -> Result<String, ErroAgente> {
+        self.administrar(sala, &format!("<item nick='{nick}' role='{papel}'/>"))
+    }
+
+    /// O convite mediado (XEP-0045): mensagem à sala
+    /// com o `<invite>` nomeando o convidado e o
+    /// motivo — a sala é quem entrega.
+    pub fn convidar_mediado(
+        &mut self,
+        sala: &str,
+        convidado: &str,
+        motivo: &str,
+    ) -> Result<(), ErroAgente> {
+        self.enviar_bruto(
+            &format!(
+                "<message to='{sala}'><x xmlns='http://jabber.org/protocol/muc#user'><invite to='{convidado}'><reason>{}</reason></invite></x></message>",
+                escapar(motivo)
+            ),
+            "MUC6",
+        )
+    }
+
+    /// Espera o convite mediado entregue: a mensagem
+    /// vinda da sala com o `<invite>` nomeando quem
+    /// convidou no `from` do convite.
+    pub fn esperar_convite_mediado(
+        &mut self,
+        sala: &str,
+        convidante: &str,
+    ) -> Result<String, ErroAgente> {
+        let marca = format!("<invite from='{convidante}'");
+        self.esperar_elemento("MUC6", |el| {
+            el.contains("<message")
+                && atributo(el, "from").as_deref() == Some(sala)
+                && el.contains(&marca)
+        })
+    }
+
+    /// A recusa de um convite: mensagem à sala com o
+    /// `<decline>` nomeando quem convidou.
+    pub fn recusar_convite(
+        &mut self,
+        sala: &str,
+        convidante: &str,
+        motivo: &str,
+    ) -> Result<(), ErroAgente> {
+        self.enviar_bruto(
+            &format!(
+                "<message to='{sala}'><x xmlns='http://jabber.org/protocol/muc#user'><decline to='{convidante}'><reason>{}</reason></decline></x></message>",
+                escapar(motivo)
+            ),
+            "MUC6",
+        )
+    }
+
+    /// Espera a recusa entregue a quem convidou: a
+    /// mensagem vinda da sala com o `<decline>`
+    /// nomeando quem recusou.
+    pub fn esperar_recusa(&mut self, sala: &str, recusante: &str) -> Result<String, ErroAgente> {
+        let marca = format!("<decline from='{recusante}'");
+        self.esperar_elemento("MUC6", |el| {
+            el.contains("<message")
+                && atributo(el, "from").as_deref() == Some(sala)
+                && el.contains(&marca)
+        })
+    }
+
+    /// O convite direto: conversa 1:1 com o `<x>` de
+    /// `jabber:x:conference` nomeando a sala — gesto
+    /// entre contas que o servidor só entrega.
+    pub fn convidar_direto(&mut self, para: &str, sala: &str) -> Result<(), ErroAgente> {
+        let id = self.proximo_id("direto");
+        self.enviar_bruto(
+            &format!(
+                "<message to='{para}' type='chat' id='{id}'><x xmlns='jabber:x:conference' jid='{sala}'/></message>"
+            ),
+            "MUC6",
+        )
+    }
+
+    /// Espera o convite direto como chegou: a mensagem
+    /// 1:1 de quem convidou com o `<x>` de conferência
+    /// nomeando a sala, intacto.
+    pub fn esperar_convite_direto(&mut self, de: &str, sala: &str) -> Result<String, ErroAgente> {
+        let de = de.to_string();
+        let marca = format!("jid='{sala}'");
+        self.esperar_elemento("MUC6", |el| {
+            el.contains("<message")
+                && atributo(el, "from")
+                    .map(|f| do_jid(&f, &de))
+                    .unwrap_or(false)
+                && el.contains("jabber:x:conference")
+                && el.contains(&marca)
+        })
+    }
+
+    /// A consulta ao arquivo da sala (XEP-0313
+    /// endereçado a ela): IQ `set` com o `<query>` do
+    /// MAM pro JID da sala, sem filtro — a página
+    /// inteira dela. A recusa (quem não é ocupante)
+    /// volta como erro do agente com a stanza de erro
+    /// na evidência, pra quem chama nomear o fato.
+    pub fn consultar_arquivo_sala(&mut self, sala: &str) -> Result<ArquivoMam, ErroAgente> {
+        let id = self.proximo_id("mam");
+        self.enviar_bruto(
+            &format!(
+                "<iq type='set' id='{id}' to='{sala}'><query xmlns='urn:xmpp:mam:2' queryid='{id}'/></iq>"
+            ),
+            "MUC7",
+        )?;
+        let mut resultados = Vec::new();
+        let limite = Instant::now() + self.cfg.timeout;
+        loop {
+            let el = self.esperar_elemento("MUC7", |el| {
+                (el.contains("<message") && el.contains("urn:xmpp:mam:2"))
+                    || (el.contains("<iq") && atributo(el, "id").as_deref() == Some(id.as_str()))
+            })?;
+            if el.contains("<message") {
+                resultados.push(el);
+                if Instant::now() > limite {
+                    return Err(ErroAgente::novo(
+                        "MUC7",
+                        "ERR_TIMEOUT_PASSO",
+                        "o <fin> do MAM da sala não chegou",
+                    ));
+                }
+                continue;
+            }
+            if atributo(&el, "type").as_deref() == Some("error") {
+                return Err(ErroAgente::novo(
+                    "MUC7",
+                    "ERR_ASSERCAO",
+                    format!("arquivo de {sala} recusado: {el}"),
+                ));
+            }
+            let contagem = corpo_tag(&el, "count")
+                .and_then(|c| c.parse::<usize>().ok())
+                .ok_or_else(|| {
+                    ErroAgente::novo(
+                        "MUC7",
+                        "ERR_ASSERCAO",
+                        format!("fin do MAM da sala ilegível: {el}"),
+                    )
+                })?;
+            return Ok(ArquivoMam {
+                resultados,
+                contagem,
+            });
+        }
+    }
+
     /// Confirma ao servidor as primeiras `h` stanzas que a
     /// cliente RECEBEU dele (XEP-0198): é a confirmação que
     /// a retomada cobra. Confirmar além do recebido é
@@ -944,5 +1305,36 @@ impl Agente {
         let _ = self.enviar_bruto("</stream:stream>", "C3");
         self.con = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_occupant_id {
+    use super::{occupant_id_de, occupant_id_opaco};
+
+    const ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn le_o_id_do_elemento_carimbado() {
+        let xml = format!(
+            "<presence from='sala@conference.alfa.test/ana'><occupant-id xmlns='urn:xmpp:occupant-id:0' id='{ID}'/></presence>"
+        );
+        assert_eq!(occupant_id_de(&xml).as_deref(), Some(ID));
+    }
+
+    #[test]
+    fn sem_elemento_sem_id() {
+        assert_eq!(
+            occupant_id_de("<presence from='sala@conference.alfa.test/ana'/>"),
+            None
+        );
+    }
+
+    #[test]
+    fn opaco_e_64_hex_sem_jid() {
+        assert!(occupant_id_opaco(ID));
+        assert!(!occupant_id_opaco("ana@alfa.test"));
+        assert!(!occupant_id_opaco("abcd"));
+        assert!(!occupant_id_opaco(&"z".repeat(64)));
     }
 }

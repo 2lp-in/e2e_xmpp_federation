@@ -1,12 +1,12 @@
-//! A trilha MUC (ticket #27): as linhas MUC1–MUC8
-//! contra o Burburinho descartável. MUC1–MUC3 medem
-//! no fio o que o degrau 4 já entregou (burburinho#72,
-//! #73 e #74); MUC4–MUC8 estreiam `aguardando SUT`
-//! com o gate nomeado por ticket. O desenho mora em
+//! A trilha MUC (ticket #27, medição do degrau
+//! inteiro no #56): as linhas MUC1–MUC8 contra o
+//! Burburinho descartável, todas medidas no fio no
+//! commit do degrau 4 completo (burburinho#72–#79,
+//! aceite dele no #80). O desenho mora em
 //! `docs/muc.md`.
 
-use super::{Celula, Resultado, Roteiro, TrilhaResultado, Via};
-use crate::agente::{Agente, ConfigConexao, ErroAgente};
+use super::{Celula, Roteiro, TrilhaResultado, Via};
+use crate::agente::{Agente, ConfigConexao, ErroAgente, occupant_id_de, occupant_id_opaco};
 use crate::burburinho::BurburinhoDriver;
 use crate::driver::{Capacidades, CenarioCertificado, Driver, Pedido};
 use std::time::Duration;
@@ -16,6 +16,12 @@ const DOMINIO: &str = "alfa.test";
 const SERVICO: &str = "conference.alfa.test";
 const SALA1: &str = "sala-um@conference.alfa.test";
 const SALA2: &str = "sala-dois@conference.alfa.test";
+const SALA4: &str = "papo@conference.alfa.test";
+const SALA5: &str = "clube@conference.alfa.test";
+const SALA6: &str = "festa@conference.alfa.test";
+const SALA7: &str = "diario@conference.alfa.test";
+const SALA8: &str = "espelho@conference.alfa.test";
+const SALA8B: &str = "outro@conference.alfa.test";
 
 fn erro_agente(e: ErroAgente) -> String {
     format!("{e:?}")
@@ -64,35 +70,13 @@ impl EstadoMuc {
     }
 }
 
-/// As células que aguardam o degrau: MUC4–MUC8, cada
-/// uma com o gate nomeado no ticket de origem.
-fn aguardando() -> Vec<Celula> {
-    [
-        ("MUC4", "burburinho#75 (mensagem de grupo)"),
-        ("MUC5", "burburinho#76 (moderação)"),
-        ("MUC6", "burburinho#77 (convites)"),
-        ("MUC7", "burburinho#78 (MAM de sala)"),
-        ("MUC8", "burburinho#79 (identidade estável)"),
-    ]
-    .into_iter()
-    .map(|(funcao, gate)| Celula {
-        funcao,
-        via: Via::C2s,
-        resultado: Resultado::AguardandoSut(format!(
-            "aguarda {gate} fechar no Burburinho; a medição nasce em ticket próprio quando o degrau pousar"
-        )),
-        evidencia: String::new(),
-    })
-    .collect()
-}
-
 fn fechar(
-    mut r: Roteiro<EstadoMuc>,
+    r: Roteiro<EstadoMuc>,
     sut: String,
     logs: Vec<crate::driver::LinhaLog>,
     prova: Result<crate::driver::ProvaDesmontagem, crate::driver::ErroDriver>,
 ) -> TrilhaResultado {
-    r.celulas.extend(aguardando());
+    let mut r = r;
     let (desmontagem, prova_falha) = match &prova {
         Ok(p) => (
             Some(format!("{p:?}")),
@@ -118,15 +102,15 @@ fn fechar(
 }
 
 /// O commit do SUT desta trilha: a main do Burburinho
-/// com o degrau 4 entregue até a persistência
-/// (burburinho#72, #73 e #74 mergeados; o fecho do #74
-/// é o PR #86). O pino global do driver é anterior ao
-/// degrau — lá as salas nem existem — então a trilha
-/// usa a sobreposição que o próprio driver oferece
-/// (`E2E_BURBURINHO_COMMIT`), sem tocar no pino das
-/// outras trilhas: cada trilha mede a versão que o
-/// seu placar declara.
-const COMMIT_DEGRAU4: &str = "c2f3d0232e99f8065e65234070aaddaf0655a98a";
+/// com o degrau 4 completo (burburinho#72–#79
+/// mergeados e o aceite do degrau, o #80 dele,
+/// fechado no PR #95). O pino global do driver é
+/// anterior ao degrau — lá as salas nem existem —
+/// então a trilha usa a sobreposição que o próprio
+/// driver oferece (`E2E_BURBURINHO_COMMIT`), sem
+/// tocar no pino das outras trilhas: cada trilha mede
+/// a versão que o seu placar declara.
+const COMMIT_DEGRAU4: &str = "f9d22e2f30cd98affda679b48dea41b2ef3e093d";
 
 pub fn burburinho_muc() -> TrilhaResultado {
     // A sobreposição é do processo: vale só durante o
@@ -176,7 +160,7 @@ fn burburinho_muc_no_commit() -> TrilhaResultado {
     });
     if let Err(e) = setup {
         r.passo("MUC1", Via::C2s, move |_| Err(format!("setup: {e:?}")));
-        for f in ["MUC2", "MUC3"] {
+        for f in ["MUC2", "MUC3", "MUC4", "MUC5", "MUC6", "MUC7", "MUC8"] {
             r.passo(f, Via::C2s, |_| Ok(String::new()));
         }
         let logs = r.estado.d.coletar_logs().unwrap_or_default();
@@ -273,6 +257,276 @@ fn burburinho_muc_no_commit() -> TrilhaResultado {
         }
         bob.entrar_sala(SALA2, "bob").map_err(erro_agente)?;
         Ok("sala persistente sobrevive sem ocupantes, segue listada e aceita entrada".to_string())
+    });
+
+    r.passo("MUC4", Via::C2s, |e| {
+        // Sessões novas pros dois: a do MUC3 encerrou a
+        // alice e deixou o bob dentro da sala-dois.
+        let alice = e.conectar("alice", "celular")?;
+        e.alice = Some(alice);
+        if let Some(mut b) = e.bob.take() {
+            let _ = b.sair();
+        }
+        let bob = e.conectar("bob", "celular")?;
+        e.bob = Some(bob);
+        let alice = e.alice.as_mut().unwrap();
+        alice.entrar_sala(SALA4, "alice").map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.entrar_sala(SALA4, "bob").map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        alice.enviar_grupo(SALA4, "oi gente").map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        let reflexo = bob
+            .esperar_grupo(SALA4, "alice", "oi gente")
+            .map_err(erro_agente)?;
+        if !reflexo.contains(&format!("{SALA4}/alice")) {
+            return Err(format!("a reflexão pro bob não veio da alice: {reflexo}"));
+        }
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .esperar_grupo(SALA4, "alice", "oi gente")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.sair_sala(SALA4, "bob").map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .enviar_grupo(SALA4, "fala do meio")
+            .map_err(erro_agente)?;
+        alice
+            .esperar_grupo(SALA4, "alice", "fala do meio")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.entrar_sala(SALA4, "bob").map_err(erro_agente)?;
+        let historico = bob
+            .esperar_historico(SALA4, "alice", &["oi gente", "fala do meio"])
+            .map_err(erro_agente)?;
+        if historico.len() != 2 || !historico.iter().all(|h| h.contains("<delay")) {
+            return Err(format!("o histórico ao entrar veio errado: {historico:?}"));
+        }
+        Ok(
+            "fala de grupo refletida pros ocupantes e histórico ao entrar com <delay>, em ordem"
+                .to_string(),
+        )
+    });
+
+    r.passo("MUC5", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        alice.entrar_sala(SALA5, "alice").map_err(erro_agente)?;
+        alice
+            .configurar_sala(SALA5, &[("muc#roomconfig_membersonly", "1")])
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        let tentativa = bob.tentar_entrar_sala(SALA5, "bob").map_err(erro_agente)?;
+        if !tentativa.contains("registration-required") {
+            return Err(format!(
+                "o sem-vínculo devia ser recusado com registration-required: {tentativa}"
+            ));
+        }
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .definir_afiliacao(SALA5, "bob@alfa.test", "member")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        let entrada = bob.entrar_sala(SALA5, "bob").map_err(erro_agente)?;
+        if !entrada.contains("affiliation='member'") {
+            return Err(format!(
+                "o bob devia entrar como membro: {entrada}"
+            ));
+        }
+        let negado = bob
+            .tentar_definir_papel(SALA5, "alice", "none")
+            .map_err(erro_agente)?;
+        if !negado.contains("forbidden") {
+            return Err(format!(
+                "a participante sem privilégio devia receber forbidden ao expulsar: {negado}"
+            ));
+        }
+        let alice = e.alice.as_mut().unwrap();
+        let kick = alice
+            .tentar_definir_papel(SALA5, "bob", "none")
+            .map_err(erro_agente)?;
+        if kick.contains("type='error'") {
+            return Err(format!("o kick da dona foi recusado: {kick}"));
+        }
+        let bob = e.bob.as_mut().unwrap();
+        let saida = bob
+            .esperar_ocupante(SALA5, "bob", Some("unavailable"))
+            .map_err(erro_agente)?;
+        if !saida.contains("307") {
+            return Err(format!(
+                "a saída do kick devia carregar o código 307: {saida}"
+            ));
+        }
+        bob.entrar_sala(SALA5, "bob").map_err(erro_agente)?;
+        Ok("sala só de membros recusa sem vínculo, o muc#admin concede, forbidden sem privilégio e kick 307 sem banir".to_string())
+    });
+
+    r.passo("MUC6", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        alice.anunciar_presenca().map_err(erro_agente)?;
+        alice.entrar_sala(SALA6, "alice").map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.anunciar_presenca().map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .convidar_mediado(SALA6, "bob@alfa.test", "vem pra festa")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        let convite = bob
+            .esperar_convite_mediado(SALA6, "alice@alfa.test")
+            .map_err(erro_agente)?;
+        if !convite.contains("vem pra festa") {
+            return Err(format!(
+                "o convite mediado perdeu o motivo: {convite}"
+            ));
+        }
+        bob.recusar_convite(SALA6, "alice@alfa.test", "hoje nao")
+            .map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        let recusa = alice
+            .esperar_recusa(SALA6, "bob@alfa.test")
+            .map_err(erro_agente)?;
+        if !recusa.contains("hoje nao") {
+            return Err(format!("a recusa perdeu o motivo: {recusa}"));
+        }
+        alice
+            .configurar_sala(SALA6, &[("muc#roomconfig_membersonly", "1")])
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        let tentativa = bob.tentar_entrar_sala(SALA6, "bob").map_err(erro_agente)?;
+        if !tentativa.contains("registration-required") {
+            return Err(format!(
+                "sem convite, a sala só de membros devia recusar o bob: {tentativa}"
+            ));
+        }
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .convidar_mediado(SALA6, "bob@alfa.test", "agora vai")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.esperar_convite_mediado(SALA6, "alice@alfa.test")
+            .map_err(erro_agente)?;
+        let entrada = bob.entrar_sala(SALA6, "bob").map_err(erro_agente)?;
+        if !entrada.contains("affiliation='member'") {
+            return Err(format!(
+                "o convite mediado devia destravar a entrada como membro: {entrada}"
+            ));
+        }
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .convidar_direto("bob@alfa.test", SALA6)
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.esperar_convite_direto("alice@alfa.test", SALA6)
+            .map_err(erro_agente)?;
+        Ok("mediado entregue pela sala, recusa de volta, convite destrava a sala só de membros e direto intacto no 1:1".to_string())
+    });
+
+    r.passo("MUC7", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        alice.entrar_sala(SALA7, "alice").map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.entrar_sala(SALA7, "bob").map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        alice.enviar_grupo(SALA7, "fala-um").map_err(erro_agente)?;
+        alice
+            .esperar_grupo(SALA7, "alice", "fala-um")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        bob.esperar_grupo(SALA7, "alice", "fala-um")
+            .map_err(erro_agente)?;
+        bob.enviar_grupo(SALA7, "fala-dois").map_err(erro_agente)?;
+        bob.esperar_grupo(SALA7, "bob", "fala-dois")
+            .map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .esperar_grupo(SALA7, "bob", "fala-dois")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        let arquivo = bob.consultar_arquivo_sala(SALA7).map_err(erro_agente)?;
+        let tudo = arquivo.resultados.join("\n");
+        if arquivo.contagem != 2
+            || arquivo.resultados.len() != 2
+            || !tudo.contains("fala-um")
+            || !tudo.contains("fala-dois")
+            || !tudo.contains("<forwarded")
+            || !tudo.contains("<delay")
+        {
+            return Err(format!(
+                "o arquivo da sala veio errado (contagem {}): {tudo}",
+                arquivo.contagem
+            ));
+        }
+        bob.sair_sala(SALA7, "bob").map_err(erro_agente)?;
+        match bob.consultar_arquivo_sala(SALA7) {
+            Err(erro) if erro.evidencia().contains("forbidden") => {}
+            Ok(_) => {
+                return Err(
+                    "o ex-ocupante consultou o arquivo da sala e não devia".to_string(),
+                );
+            }
+            Err(erro) => {
+                return Err(format!(
+                    "a consulta do ex-ocupante devia ser forbidden, veio: {erro}"
+                ));
+            }
+        }
+        Ok("MAM endereçado à sala devolve as falas à ocupante e forbidden sem conteúdo a quem saiu".to_string())
+    });
+
+    r.passo("MUC8", Via::C2s, |e| {
+        let alice = e.alice.as_mut().unwrap();
+        let propria = alice.entrar_sala(SALA8, "alice").map_err(erro_agente)?;
+        let id_alice = occupant_id_de(&propria)
+            .ok_or_else(|| format!("a presença da alice não carrega occupant-id: {propria}"))?;
+        if !occupant_id_opaco(&id_alice) {
+            return Err(format!(
+                "o occupant-id da alice não é opaco (64 hex): {id_alice}"
+            ));
+        }
+        let bob = e.bob.as_mut().unwrap();
+        let dele = bob.entrar_sala(SALA8, "bob").map_err(erro_agente)?;
+        let id_bob = occupant_id_de(&dele)
+            .ok_or_else(|| format!("a presença do bob não carrega occupant-id: {dele}"))?;
+        if id_bob == id_alice {
+            return Err("o occupant-id do bob é igual ao da alice na mesma sala".to_string());
+        }
+        let alice = e.alice.as_mut().unwrap();
+        alice
+            .enviar_grupo(SALA8, "quem sou eu")
+            .map_err(erro_agente)?;
+        let bob = e.bob.as_mut().unwrap();
+        let reflexo = bob
+            .esperar_grupo(SALA8, "alice", "quem sou eu")
+            .map_err(erro_agente)?;
+        let id_reflexo = occupant_id_de(&reflexo)
+            .ok_or_else(|| format!("a reflexão não carrega occupant-id: {reflexo}"))?;
+        if id_reflexo != id_alice {
+            return Err(format!(
+                "o occupant-id da reflexão ({id_reflexo}) difere do da presença ({id_alice})"
+            ));
+        }
+        let alice = e.alice.as_mut().unwrap();
+        alice.sair_sala(SALA8, "alice").map_err(erro_agente)?;
+        let mut alice2 = e.conectar("alice", "tablet")?;
+        let volta = alice2.entrar_sala(SALA8, "alice2").map_err(erro_agente)?;
+        let id_volta = occupant_id_de(&volta)
+            .ok_or_else(|| format!("a volta da alice não carrega occupant-id: {volta}"))?;
+        if id_volta != id_alice {
+            return Err(format!(
+                "o occupant-id mudou entre sessões/recursos/nicks: {id_alice} → {id_volta}"
+            ));
+        }
+        alice2.sair_sala(SALA8, "alice2").map_err(erro_agente)?;
+        alice2.sair().map_err(erro_agente)?;
+        let alice = e.alice.as_mut().unwrap();
+        let outra = alice.entrar_sala(SALA8B, "alice").map_err(erro_agente)?;
+        let id_outra = occupant_id_de(&outra)
+            .ok_or_else(|| format!("a outra sala não carrega occupant-id: {outra}"))?;
+        if id_outra == id_alice {
+            return Err("o occupant-id se repetiu noutra sala".to_string());
+        }
+        Ok("occupant-id igual na presença e na reflexão, estável entre sessões/recursos/nicks, distinto por sala e por ocupante, opaco".to_string())
     });
 
     if let Some(a) = r.estado.alice.as_mut() {
