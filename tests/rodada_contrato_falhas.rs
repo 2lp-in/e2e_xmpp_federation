@@ -335,16 +335,14 @@ impl Driver for InstantesIguais {
         self.0.ler_disco()
     }
     fn coletar_logs(&self) -> Result<Vec<LinhaLog>, ErroDriver> {
-        self.0
-            .coletar_logs()
-            .map(|l| {
-                l.into_iter()
-                    .map(|mut linha| {
-                        linha.instante = 7;
-                        linha
-                    })
-                    .collect()
-            })
+        self.0.coletar_logs().map(|l| {
+            l.into_iter()
+                .map(|mut linha| {
+                    linha.instante = 7;
+                    linha
+                })
+                .collect()
+        })
     }
     fn desmontar(&mut self) -> Result<ProvaDesmontagem, ErroDriver> {
         self.0.desmontar()
@@ -427,7 +425,10 @@ fn disco_sem_dominio_com_divergencia_e_identity_e_divergencia() {
     assert!(
         matches!(
             resultado(&t, ITEM_DISCO),
-            Resultado::Divergencia { ticket: "dono#999", .. }
+            Resultado::Divergencia {
+                ticket: "dono#999",
+                ..
+            }
         ),
         "{:?}",
         resultado(&t, ITEM_DISCO)

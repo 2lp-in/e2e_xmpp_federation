@@ -75,10 +75,7 @@ mod tests {
 
     #[test]
     fn epoch_zero_e_a_origem() {
-        assert_eq!(
-            par(0),
-            ("1970-01-01".to_string(), "000000".to_string())
-        );
+        assert_eq!(par(0), ("1970-01-01".to_string(), "000000".to_string()));
     }
 
     #[test]
