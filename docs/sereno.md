@@ -115,3 +115,16 @@ contra servidores descartáveis deste instrumento,
 como em todo o resto da bancada. Exceção só com
 aval nomeado da Lumen, caso a caso, e fora deste
 instrumento.
+
+## Mutação do diff (ciclo #55, fase 7)
+
+A mutação do diff contra a `main`, rodada com
+cargo-mutants sobre a fatia do Sereno
+(`--test sereno`), encontrou 1 único mutante:
+`via_sereno -> Default::default()` em
+`src/rodada/cochicho.rs:572` — **inviável**, porque
+`TrilhaResultado` não implementa `Default` (o
+mutante não compila, erro E0277). A linha de base
+íntegra passou na mesma rodada. As trocas de texto
+(pino e detalhe) não geram mutantes nesta
+ferramenta.
