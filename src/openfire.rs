@@ -1181,8 +1181,10 @@ impl OpenfireDriver {
 #[cfg(test)]
 mod testes {
     use super::{
-        FonteCa, ambiente, caminho_da_url, campo, campos_ocultos, codificar_form, conferir_imagem,
-        deschuncar, imagem_openfire, montagens, texto_openfire_xml, texto_preparo, url_codificar,
+        FonteCa, RespostaBruta, achar, ambiente, ambiente_refs, caminho_da_url, campo,
+        campos_input, campos_ocultos, codificar_form, conferir_imagem, deschuncar, form,
+        imagem_openfire, ler_logs_do_arquivo, montagens, pem, porta_livre, rabo_do_log,
+        texto_openfire_xml, texto_preparo, url_codificar,
     };
     use crate::peer::cert::CaBancada;
     use std::path::{Path, PathBuf};
@@ -1415,5 +1417,154 @@ mod testes {
         // Pedaço truncado devolve o que deu pra ler, sem
         // inventar o resto.
         assert_eq!(deschuncar(b"a\r\ncurto"), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn deschuncar_aceita_pedaco_que_fecha_exato_no_fim() {
+        // O pedaço preenche o restante sem CRLF depois:
+        // a fronteira é `<` — com `<=` ele seria
+        // descartado como truncado.
+        assert_eq!(deschuncar(b"3\r\nabc"), b"abc".to_vec());
+        assert_eq!(deschuncar(b"3\r\nabc\r\n"), b"abc".to_vec());
+    }
+
+    #[test]
+    fn achar_acha_no_inicio_no_meio_e_nao_acha() {
+        assert_eq!(achar(b"hello", b"ll"), Some(2));
+        assert_eq!(achar(b"abc", b"a"), Some(0));
+        assert_eq!(achar(b"\r\n\r\n", b"\r\n\r\n"), Some(0));
+        assert_eq!(achar(b"abc", b"z"), None);
+    }
+
+    #[test]
+    fn campos_input_le_todas_as_tags_na_ordem() {
+        let html = "<form>\
+            <input type=\"hidden\" name=\"csrf\" value=\"tok123\">\
+            <input name=\"usuario\">\
+            <input type=\"submit\" value=\"Entrar\">\
+            </form>";
+        let campos = campos_input(html);
+        assert_eq!(campos.len(), 2, "{campos:?}");
+        assert_eq!(
+            campos[0],
+            (
+                "csrf".to_string(),
+                "hidden".to_string(),
+                Some("tok123".to_string())
+            )
+        );
+        assert_eq!(campos[1], ("usuario".to_string(), "text".to_string(), None));
+    }
+
+    #[test]
+    fn resposta_bruta_separa_status_cabecalhos_e_corpo() {
+        let bruta = RespostaBruta::de_bytes(
+            b"HTTP/1.1 302 Found\r\nLocation: /setup/fim.jsp\r\nContent-Length: 5\r\n\r\nhello",
+        )
+        .expect("resposta válida");
+        assert_eq!(bruta.status, 302);
+        assert_eq!(
+            bruta.cabecalho("location"),
+            Some("/setup/fim.jsp".to_string())
+        );
+        assert_eq!(
+            bruta.cabecalho("LOCATION"),
+            Some("/setup/fim.jsp".to_string())
+        );
+        assert_eq!(bruta.cabecalho("x-ausente"), None);
+        assert_eq!(bruta.corpo, "hello");
+    }
+
+    #[test]
+    fn resposta_bruta_so_deschunca_quando_o_valor_diz_chunked() {
+        // Transfer-Encoding presente mas sem "chunked":
+        // o corpo é cru — a guarda é `&&`, não `||`.
+        let bruta = RespostaBruta::de_bytes(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n5\r\nhello",
+        )
+        .expect("resposta válida");
+        assert_eq!(bruta.corpo, "5\r\nhello");
+        let bruta = RespostaBruta::de_bytes(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+        )
+        .expect("resposta válida");
+        assert_eq!(bruta.corpo, "hello");
+        assert!(RespostaBruta::de_bytes(b"sem-cabecalho").is_err());
+    }
+
+    #[test]
+    fn caminho_da_url_nos_quatro_formatos() {
+        assert_eq!(
+            caminho_da_url("http://127.0.0.1:9090/setup/index.jsp", 9090),
+            "/setup/index.jsp"
+        );
+        assert_eq!(caminho_da_url("http://127.0.0.1:9090", 9090), "/");
+        assert_eq!(caminho_da_url("/ja-e-caminho", 9090), "/ja-e-caminho");
+        assert_eq!(caminho_da_url("relativo", 9090), "/relativo");
+    }
+
+    #[test]
+    fn form_monta_os_pares_como_vieram() {
+        assert_eq!(
+            form(&[("a", "1"), ("b", "2")]),
+            vec![
+                ("a".to_string(), "1".to_string()),
+                ("b".to_string(), "2".to_string())
+            ]
+        );
+        assert!(form(&[]).is_empty());
+    }
+
+    #[test]
+    fn pem_e_o_der_em_base64_com_quebra_de_64() {
+        let curto = pem("CERTIFICATE", &[0x30, 0x03, 0x02, 0x01, 0x05]);
+        assert_eq!(
+            curto,
+            "-----BEGIN CERTIFICATE-----\nMAMCAQU=\n-----END CERTIFICATE-----\n"
+        );
+        let longo = pem("CERTIFICATE", &[0xAB; 60]);
+        assert_eq!(
+            longo,
+            "-----BEGIN CERTIFICATE-----\n\
+             q6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6urq6ur\n\
+             q6urq6urq6urq6ur\n\
+             -----END CERTIFICATE-----\n"
+        );
+    }
+
+    #[test]
+    fn porta_livre_devolve_porta_ligavel_e_real() {
+        let p = porta_livre().expect("sorteia");
+        assert!(p > 1024, "porta real de uso, não sentinela: {p}");
+        let l = std::net::TcpListener::bind(("127.0.0.1", p))
+            .expect("a porta sorteada está livre de verdade");
+        drop(l);
+    }
+
+    #[test]
+    fn logs_do_arquivo_enumeram_de_um_e_o_rabo_inverte() {
+        let dir = std::env::temp_dir().join(format!("e2e-openfire-testes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("cria dir");
+        let p = dir.join("openfire.log");
+        std::fs::write(&p, "l1\nl2\nl3\nl4\nl5\nl6\nl7").expect("escreve o log");
+        let l = ler_logs_do_arquivo(&p);
+        assert_eq!(l.len(), 7);
+        assert_eq!((l[0].instante, l[0].texto.as_str()), (1, "l1"));
+        assert_eq!((l[6].instante, l[6].texto.as_str()), (7, "l7"));
+        assert_eq!(rabo_do_log(&p), "l7 | l6 | l5 | l4 | l3");
+        assert!(ler_logs_do_arquivo(&dir.join("ausente.log")).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ambiente_refs_espelha_o_ambiente() {
+        let amb = ambiente();
+        let refs = ambiente_refs(&amb);
+        assert_eq!(refs.len(), amb.len());
+        for ((k, v), (rk, rv)) in amb.iter().zip(refs.iter()) {
+            assert_eq!(k, rk);
+            assert_eq!(v.as_path(), *rv);
+        }
     }
 }
