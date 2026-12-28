@@ -8,7 +8,7 @@
 # `../src/cochicho-core` resolve. Ver docs/cochicho.md.
 [package]
 name = "ponta-cochicho"
-version = "0.1.0-dev.219+20261227.45fd9a4"
+version = "0.1.0-dev.220+20261227.963e5f9"
 edition = "2021"
 description = "Casca nativa de bancada do Cochicho: FabricaCanal sobre TCP+rustls+tungstenite dirigindo o cochicho-core por um protocolo de linhas"
 license = "GPL-3.0"
