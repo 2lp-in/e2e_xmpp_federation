@@ -24,11 +24,12 @@ use sha2::{Digest, Sha256};
 
 /// O commit da `main` do Lauda sob teste: é nele que
 /// o `cochicho-core` é a porta de transporte do
-/// lauda#269, sem motor de aplicação e sem o device
-/// OMEMO do lauda#270 (PR lauda#282 não mergeado).
+/// lauda#269 e o device OMEMO do lauda#270 (PR
+/// lauda#282 mergeado; `cochicho-core/src/omemo/` na
+/// main) — sem motor de aplicação além disso.
 /// `E2E_COCHICHO_COMMIT` sobrepõe, como nos outros
 /// drivers.
-pub const COMMIT_PINADO: &str = "446499999e525633f2a0cd56d4aac3daa74f4850";
+pub const COMMIT_PINADO: &str = "e822966e901e31bed95519e904ab4404f27c927f";
 
 static CONTADOR: AtomicU64 = AtomicU64::new(0);
 
@@ -476,6 +477,93 @@ impl SessaoCochicho {
         }
     }
 
+    /// Abre o device OMEMO da conta desta sessão na
+    /// ponta (ticket #57) e devolve o id de device
+    /// que o núcleo gerou.
+    pub fn omemo_iniciar(&mut self) -> Result<u32, String> {
+        let r = self.comando("OMEMO_INICIAR")?;
+        r.strip_prefix("OK ")
+            .and_then(|id| id.parse().ok())
+            .ok_or_else(|| format!("iniciar o device recusado: {r}"))
+    }
+
+    /// Publica a devicelist e o bundle próprios via
+    /// PEP pela ponta. Devolve os modos dos dois
+    /// publishes (`com-opcoes` ou
+    /// `sem-opcoes-apos-<condição>`), pra evidência
+    /// nomear o caminho que o fio tomou.
+    pub fn omemo_publicar(&mut self) -> Result<(String, String), String> {
+        let r = self.comando("OMEMO_PUBLICAR")?;
+        let mut partes = r
+            .strip_prefix("OK ")
+            .ok_or_else(|| format!("publicar recusado: {r}"))?
+            .split_whitespace();
+        let devicelist = partes.next().unwrap_or_default().to_string();
+        let bundle = partes.next().unwrap_or_default().to_string();
+        if devicelist.is_empty() || bundle.is_empty() {
+            return Err(format!("resposta de publicar malformada: {r}"));
+        }
+        Ok((devicelist, bundle))
+    }
+
+    /// Lê a devicelist e os bundles de um contato
+    /// pelo PEP e registra no device da ponta,
+    /// abrindo as sessões. Devolve (ids conhecidos,
+    /// ids que ficaram sem sessão).
+    pub fn omemo_ler(&mut self, contato: &str) -> Result<(Vec<u32>, Vec<u32>), String> {
+        let r = self.comando(&format!("OMEMO_LER {contato}"))?;
+        let corpo = r
+            .strip_prefix("OK ")
+            .ok_or_else(|| format!("ler o contato recusado: {r}"))?;
+        let mut partes = corpo.split_whitespace();
+        let ids = decodificar_csv(partes.next().unwrap_or("-"));
+        let sem = decodificar_csv(partes.next().unwrap_or("-"));
+        Ok((ids, sem))
+    }
+
+    /// Cifra um texto pra conta dada no device da
+    /// ponta. Devolve a stanza `<message>` cifrada
+    /// (que NÃO foi ao fio — quem envia é o roteiro)
+    /// e os ids de device do contato que receberam
+    /// chave, pela cobertura do núcleo.
+    pub fn omemo_cifrar(
+        &mut self,
+        para: &str,
+        id_mensagem: &str,
+        texto: &str,
+    ) -> Result<(String, Vec<u32>), String> {
+        let r = self.comando(&format!(
+            "OMEMO_CIFRAR {para} {id_mensagem} {}",
+            Base64.encode(texto)
+        ))?;
+        let corpo = r
+            .strip_prefix("OK ")
+            .ok_or_else(|| format!("cifrar recusado: {r}"))?;
+        let mut partes = corpo.split_whitespace();
+        let stanza_b64 = partes.next().unwrap_or_default();
+        let stanza = Base64
+            .decode(stanza_b64)
+            .map_err(|e| format!("stanza cifrada fora de base64: {e}"))?;
+        let stanza =
+            String::from_utf8(stanza).map_err(|e| format!("stanza cifrada fora de UTF-8: {e}"))?;
+        let contato = decodificar_csv(partes.next().unwrap_or("-"));
+        Ok((stanza, contato))
+    }
+
+    /// Decifra uma stanza recebida no device da
+    /// ponta e devolve o texto em claro; a recusa do
+    /// núcleo volta com o estágio nomeado dele.
+    pub fn omemo_decifrar(&mut self, de: &str, xml: &str) -> Result<String, String> {
+        let r = self.comando(&format!("OMEMO_DECIFRAR {de} {}", Base64.encode(xml)))?;
+        let corpo = r
+            .strip_prefix("OK ")
+            .ok_or_else(|| format!("decifrar recusado: {r}"))?;
+        let bytes = Base64
+            .decode(corpo)
+            .map_err(|e| format!("texto decifrado fora de base64: {e}"))?;
+        String::from_utf8(bytes).map_err(|e| format!("texto decifrado fora de UTF-8: {e}"))
+    }
+
     /// Fecha com o `<close/>` da RFC 7395 pelo
     /// transporte. Melhor esforço: quem prova a
     /// desmontagem é o `encerrar`.
@@ -520,6 +608,15 @@ impl SessaoCochicho {
         }
         ausente
     }
+}
+
+/// A lista de ids que a ponta devolve em CSV, com
+/// `-` pra vazia.
+fn decodificar_csv(texto: &str) -> Vec<u32> {
+    if texto == "-" {
+        return Vec::new();
+    }
+    texto.split(',').filter_map(|p| p.parse().ok()).collect()
 }
 
 fn ler_linha(saida: &mut BufReader<ChildStdout>) -> Result<String, String> {

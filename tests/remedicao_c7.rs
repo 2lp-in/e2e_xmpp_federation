@@ -73,6 +73,7 @@ fn medir_c7() -> (Celula, TrilhaResultado) {
             dialback: true,
             websocket: false,
             direct_tls: true,
+            pep: false,
         },
     };
     d.provisionar(&pedido).expect("provisionar");

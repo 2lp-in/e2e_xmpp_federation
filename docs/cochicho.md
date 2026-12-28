@@ -10,12 +10,15 @@ existe na versão pinada estreia nomeado, não medido.
 
 ## O que o Cochicho é na versão medida
 
-Conferido na fonte em 2026-12-26. A versão sob
-teste é a `main` do `lumen/lauda`, commit
-`446499999e525633f2a0cd56d4aac3daa74f4850` — o
+Conferido na fonte em 2026-12-26 e de novo em
+2026-12-27 (ticket #57). A versão sob teste é a
+`main` do `lumen/lauda`, commit
+`e822966e901e31bed95519e904ab4404f27c927f` — o
 commit é o pino deste harness
 (`E2E_COCHICHO_COMMIT` sobrepõe, como nos outros
-drivers).
+drivers). O pino anterior era
+`446499999e525633f2a0cd56d4aac3daa74f4850` (medição
+do #12, 2026-12-26).
 
 Nessa versão, o `cochicho-core` é a **porta de
 transporte** do modo direto (lauda#269, fechado):
@@ -30,11 +33,14 @@ do Lauda (`docs/dev/cochicho-core.md`, §3.1: roster,
 MAM, carbons, MUC, bookmarks como lógica do cliente)
 **não tem ticket nem código** hoje.
 
-O device OMEMO local é o lauda#270, **aberto**, com
-o PR lauda#282 (head `aec1333`) **não mergeado**:
-na `main` medida não há módulo `omemo` no
-`cochicho-core` — a lógica de devicelist/bundle via
-PEP mora só na branch daquele PR.
+O device OMEMO local (lauda#270, **fechado**; PR
+lauda#282 mergeado) está na `main` medida:
+`cochicho-core/src/omemo/` traz o `DispositivoOmemo`
+(identidade, sessões X3DH, fan-out com cobertura,
+decifragem com recusas nomeadas), o `pep` com as
+formas de stanza do perfil legado e o
+`StoreMemoria`. Na medição do #12 ele não existia
+na main — era a branch do PR lauda#282.
 
 E nenhuma `FabricaCanal` nativa existe no repo do
 Lauda: a costura de canal (`canal.rs`) foi desenhada
@@ -190,15 +196,144 @@ Linhas novas, pela asserção observável (ADENDO-001,
 | `OM2` | Ler devicelist e bundles de um contato | A conta-contraparte publica devicelist e bundle; o cliente lê e endereça a sessão |
 | `OM3` | Sessão OMEMO estabelecida, mensagem cifrada ponta a ponta | Dois devices, fan-out próprio conferido no fio cifrado |
 
-Estreia das três: **`sem implementação`** na versão
-pinada — a fonte é a conferência acima (main sem
-módulo `omemo`; lauda#270 aberto, PR lauda#282 não
-mergeado). O item de aceite do ticket que pede a
-sessão OMEMO local estabelecida **não é atendido
-nesta entrega** e fica nomeado aqui e no laudo:
-quando o lauda#270 mergear, rodada nova mede OM1–OM3
-e as fixtures do OM1 viram cenário executado, com o
-placar antigo como régua.
+Estreia das três (2026-12-26, #12): **`sem
+implementação`** na versão então pinada — a fonte
+era a conferência acima (main sem módulo `omemo`;
+lauda#270 aberto, PR lauda#282 não mergeado).
+
+**Medição do #57 (2026-12-27, pino `e822966`): as
+três passam**, dirigidas pela ponta (os comandos
+OMEMO da seção seguinte), com as duas fixtures do
+OM1 executadas: o publish da devicelist da alice
+tomou o caminho do `conflict` (nó pré-criado com
+publish-options divergentes) e pousou republicando
+sem opções — bundle `com-opcoes`; e a leitura da
+devicelist do bob funcionou com o item sob id
+arbitrário. OM2 abriu a sessão X3DH da alice pelo
+bundle lido (nenhum device sem sessão) e OM3
+cifrou, mostrou só o `<encrypted>` no fio e
+decifrou o texto idêntico na ponta do bob, com a
+cobertura nomeando o device dele. Três achados de
+bancada viraram régua: (1) PEP no Prosody da
+bancada é capacidade declarada (`pep` no pedido; a
+lista de módulos do driver é fechada e sem
+`mod_pep` o publish é `service-unavailable`); (2) o
+iq de publish PEP vai endereçado ao JID bare da
+própria conta — sem destino ele cai no servidor,
+que não tem pubsub; (3) a ponta da contraparte se
+anuncia com presença de prioridade 10, senão a
+entrega pro JID bare não cai nela (a régua do C3).
+
+## Medição OM1–OM3 (ticket #57, desenho de 2026-12-27)
+
+O gate abriu: lauda#270 fechou, o PR lauda#282 foi
+mergeado e `cochicho-core/src/omemo/` está na `main`
+do Lauda em `e822966e901e31bed95519e904ab4404f27c927f`.
+O pino do harness sobe pra esse commit e a família
+OMEMO ganha cenários executáveis. O que o núcleo
+entrega, conferido na fonte desse commit:
+
+- `omemo::DispositivoOmemo` — o device local sobre
+  um `OmemoStore` (o núcleo entrega o `StoreMemoria`
+  em memória): `bundle_proprio()`,
+  `registrar_devicelist()`, `registrar_bundle()`
+  (abre a sessão X3DH), `dispositivos_conhecidos()`,
+  `dispositivos_sem_sessao()`, `cifrar()` com
+  cobertura de fan-out e `decifrar()` com recusas
+  nomeadas por estágio.
+- `omemo::pep` — as formas de stanza PEP do perfil
+  **legado** (XEP-0384 0.3.0, namespace
+  `eu.siacs.conversations.axolotl`): montar o publish
+  da devicelist e do bundle (com e sem
+  publish-options), pedir os items de um nó **sem
+  filtro por id**, extrair o payload do item presente
+  qualquer que seja o id dele (vale o mais recente) e
+  classificar o erro de publish (`conflict`,
+  `precondition-not-met`, outra condition). Quem
+  embrulha em `<iq>`, correlaciona por id e fala no
+  fio é a casca — aqui, a ponta.
+
+### A ponta ganha os comandos OMEMO
+
+O device vive na thread dona da sessão, criado sob
+demanda sobre o `StoreMemoria`, e o protocolo de
+linhas ganha (respostas `OK …`/`ERRO …` como as
+demais; cargas XML e texto em base64):
+
+- `OMEMO_INICIAR` → `OK <device_id>`: abre o device
+  da conta da sessão (`DispositivoOmemo::abrir` com
+  o JID bare dela, sem id fixo, store em memória).
+- `OMEMO_PUBLICAR` → publica a devicelist com o
+  próprio id e em seguida o bundle próprio, cada um
+  pelo publish do `pep` embrulhado em `<iq type=set>`
+  pela ponta, esperando o resultado pelo id. Erro de
+  publish classificado pelo `pep::erro_de_publicacao`:
+  `conflict` ou `precondition-not-met` republicam
+  **sem** publish-options (a forma sem opções do
+  `pep`); outra condition é erro nomeado do cenário.
+- `OMEMO_LER <jid>` → pede os items do nó devicelist
+  do contato (`pep::pedir_items`, sem filtro),
+  extrai o payload (`pep::extrair_payload`) e
+  registra no device; pra cada id conhecido, pede o
+  nó de bundle daquele device, extrai e registra
+  (abrindo a sessão). Responde
+  `OK <ids> <ids-com-sessao>`.
+- `OMEMO_CIFRAR <jid> <id-msg> <texto-b64>` →
+  `OK <stanza-b64> <cobertura-contato-csv>`: a stanza
+  `<message>` que o `cifrar` do núcleo devolve, sem
+  passar pelo fio — quem envia é o roteiro, pelo
+  `ENVIAR` de sempre, pra o fio ser observado fora
+  do device.
+- `OMEMO_DECIFRAR <jid> <xml-b64>` →
+  `OK <texto-b64>`: o `decifrar` do núcleo sobre a
+  stanza recebida; recusa do núcleo vira `ERRO` com
+  o estágio nomeado dele.
+
+O harness (`src/cochicho.rs`) expõe os cinco como
+métodos da `SessaoCochicho`, com os retornos já
+decodificados.
+
+### Os cenários (trilha `c2s:cochicho×prosody`)
+
+Depois do C8, com a alice e o bob da coreografia —
+o bob ganha uma **segunda sessão, a ponta dele**
+(recurso `omemo`), que é o device OMEMO da
+contraparte; o agente validador segue de testemunha
+no fio:
+
+- **OM1** — a ponta da alice inicia o device e
+  publica devicelist e bundle. Fixture do conflito:
+  antes do publish, o agente entra **como alice**
+  (segundo recurso) e cria o nó devicelist com
+  publish-options divergentes (`max_items` diverso
+  do da forma do núcleo) — o publish da ponta recebe
+  `conflict` e só pousa republicando sem opções, e é
+  esse caminho que a célula mede. A prova é a
+  leitura por terceiro: o agente, como bob, pede os
+  items dos dois nós da alice e confere no fio o id
+  de device da ponta na devicelist e um `<bundle>`
+  com `identityKey` no nó de bundle.
+- **OM2** — a ponta do bob publica a dele; o agente,
+  como bob, republica a devicelist dele com o item
+  sob um **id arbitrário** (a segunda fixture do
+  OM1: leitura não pode filtrar por `current`). A
+  ponta da alice lê o bob pelo `OMEMO_LER`: a célula
+  confere que os ids lidos são os do device da ponta
+  do bob e que **nenhum** device conhecido ficou sem
+  sessão (o bundle registrado abriu a sessão X3DH).
+- **OM3** — a ponta da alice cifra um texto pro bob:
+  a stanza observada no fio tem `<encrypted>` no
+  namespace legado, `<key>` pro device do bob e
+  **nenhum** `<body>` com o texto em claro; a ponta
+  do bob decifra a stanza recebida e devolve o texto
+  idêntico. A cobertura da cifra nomeia o device do
+  bob entre os que receberam chave.
+
+Se um passo entregar menos que o cenário (recusa
+nomeada do núcleo, sessão que não abre), a célula
+mede a fatia entregue e o restante fica nomeado com
+a evidência — defeito medido no núcleo vira ticket
+no Lauda, nunca conserto aqui.
 
 ## Desmontagem
 

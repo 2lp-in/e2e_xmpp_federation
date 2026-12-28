@@ -36,6 +36,7 @@ fn capacidades() -> Capacidades {
         // spike): a bancada declara o que o artefato
         // pinado tem.
         direct_tls: true,
+        pep: false,
     }
 }
 

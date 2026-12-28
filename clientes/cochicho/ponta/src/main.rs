@@ -29,6 +29,23 @@
 //!   DERRUBAR → OK    (derruba o transporte sem adeus)
 //!   SAIR             (encerra a ponta)
 //!
+//! E os comandos do device OMEMO (ticket #57), que
+//! dirigem o `DispositivoOmemo` do núcleo sobre um
+//! `StoreMemoria`, na mesma thread da sessão:
+//!
+//!   OMEMO_INICIAR → OK <device_id>
+//!   OMEMO_PUBLICAR → OK <modo-devicelist> <modo-bundle>
+//!       (publica devicelist e bundle via `omemo::pep`;
+//!       o modo é `com-opcoes` ou
+//!       `sem-opcoes-apos-conflict`/`sem-opcoes-apos-precondition-not-met`)
+//!   OMEMO_LER <jid> → OK <ids-csv|-> <sem-sessao-csv|->
+//!       (lê devicelist e bundles do contato pelo PEP
+//!       e registra no device, abrindo as sessões)
+//!   OMEMO_CIFRAR <jid> <id-msg> <texto-b64>
+//!       → OK <stanza-b64> <contato-csv|-> (a stanza
+//!       NÃO vai ao fio: quem envia é o runner)
+//!   OMEMO_DECIFRAR <jid> <xml-b64> → OK <texto-b64>
+//!
 //! Cada sessão vive numa thread dona do transporte: é
 //! ela que executa os comandos em ordem. Um PROXIMO que
 //! estoura o prazo responde ESGOTADO e **suja** a
@@ -49,9 +66,10 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as Base64;
+use cochicho_core::omemo::pep::{self, ErroPublicacao};
 use cochicho_core::{
-    CanalMensagens, ConfigConexao, ErroTransporte, EventoFio, FabricaCanal, NonzaSm, RetomadaSm,
-    TransporteWebSocket, TransporteXmpp,
+    CanalMensagens, ConfigConexao, DispositivoOmemo, ErroTransporte, EventoFio, FabricaCanal,
+    NonzaSm, RetomadaSm, StoreMemoria, TransporteWebSocket, TransporteXmpp,
 };
 use jid::{BareJid, FullJid};
 use minidom::Element;
@@ -207,6 +225,11 @@ enum Comando {
     Proximo,
     Fechar,
     Derrubar,
+    OmemoIniciar,
+    OmemoPublicar,
+    OmemoLer(BareJid),
+    OmemoCifrar(BareJid, String, String),
+    OmemoDecifrar(BareJid, Element),
 }
 
 fn serializar(el: &Element) -> String {
@@ -229,11 +252,123 @@ fn formatar_evento(evento: EventoFio) -> String {
     }
 }
 
+// ————————————————— O device OMEMO na sessão —————————————————
+
+/// Embrulha um `<pubsub>` do `omemo::pep` num `<iq>`
+/// pela serialização (o mesmo expediente da fronteira
+/// do núcleo): a ponta compõe stanza como texto em
+/// todo o harness, e o parse valida a forma.
+fn montar_iq(tipo: &str, id: &str, para: Option<&BareJid>, pubsub: &Element) -> Result<Element, String> {
+    let destino = para.map(|j| format!(" to='{j}'")).unwrap_or_default();
+    let xml = format!(
+        "<iq xmlns='jabber:client' type='{tipo}' id='{id}'{destino}>{pubsub}</iq>",
+        pubsub = String::from(pubsub)
+    );
+    Element::from_reader(&mut Cursor::new(xml.as_bytes())).map_err(|e| format!("montando o iq {id}: {e}"))
+}
+
+/// Envia um iq e espera a resposta com o mesmo id,
+/// descartando o resto do fio (notificações PEP e
+/// presenças que cruzem a espera não são o alvo de
+/// nenhum comando OMEMO; quem observa o fio de
+/// verdade é o runner, pelo PROXIMO fora destes
+/// comandos). Sem resposta, o transporte segura a
+/// espera — o servidor da bancada responde iq sempre.
+fn iq_esperar(
+    t: &mut TransporteWebSocket<FabricaNativa>,
+    iq: Element,
+    id: &str,
+) -> Result<Element, String> {
+    bloquear(t.enviar(iq)).map_err(|e| format!("enviando o iq {id}: {e}"))?;
+    loop {
+        match bloquear(t.proximo()) {
+            EventoFio::Stanza(el) => {
+                if el.name() == "iq" && el.attr("id") == Some(id) {
+                    return Ok(el);
+                }
+            }
+            EventoFio::Caiu(e) => return Err(format!("o fio caiu esperando o iq {id}: {e}")),
+            _ => {}
+        }
+    }
+}
+
+/// Um publish PEP com a régua do núcleo: erro
+/// classificado como `conflict` ou
+/// `precondition-not-met` republica **sem**
+/// publish-options; resultado direto e republicação
+/// aceita devolvem o modo, pra evidência nomear o
+/// caminho que o fio tomou.
+fn publicar_pep(
+    t: &mut TransporteWebSocket<FabricaNativa>,
+    id: &str,
+    destino: &BareJid,
+    com_opcoes: Element,
+    sem_opcoes: Element,
+) -> Result<String, String> {
+    // PEP é o pubsub da própria conta: o iq vai
+    // endereçado ao JID bare dela — sem destino, o
+    // iq cai no servidor, que não tem pubsub e
+    // recusa com service-unavailable (medido no #57).
+    let resposta = iq_esperar(t, montar_iq("set", id, Some(destino), &com_opcoes)?, id)?;
+    match resposta.attr("type") {
+        Some("result") => Ok("com-opcoes".to_string()),
+        Some("error") => {
+            let condicao = match pep::erro_de_publicacao(&resposta) {
+                Some(ErroPublicacao::ConflitoDeOpcoes) => "conflict",
+                Some(ErroPublicacao::PrecondicaoFaltante) => "precondition-not-met",
+                Some(ErroPublicacao::RecusaDoServidor(c)) => {
+                    return Err(format!("publish recusado pelo servidor: {c}"));
+                }
+                None => return Err("publish recusado com erro não classificável".to_string()),
+            };
+            let resposta2 = iq_esperar(t, montar_iq("set", id, Some(destino), &sem_opcoes)?, id)?;
+            match resposta2.attr("type") {
+                Some("result") => Ok(format!("sem-opcoes-apos-{condicao}")),
+                outro => Err(format!(
+                    "republicação sem opções recusada (type={outro:?})"
+                )),
+            }
+        }
+        outro => Err(format!("resposta de publish inesperada (type={outro:?})")),
+    }
+}
+
+/// Lê um nó PEP de um contato (ou o próprio, sem
+/// destino) e devolve o payload do item presente,
+/// qualquer que seja o id dele.
+fn ler_no_pep(
+    t: &mut TransporteWebSocket<FabricaNativa>,
+    id: &str,
+    para: Option<&BareJid>,
+    no: &str,
+) -> Result<Element, String> {
+    let pedido = pep::pedir_items(no);
+    let resposta = iq_esperar(t, montar_iq("get", id, para, &pedido)?, id)?;
+    if resposta.attr("type") == Some("error") {
+        return Err(format!("leitura do nó {no} recusada pelo servidor"));
+    }
+    pep::extrair_payload(&resposta, no)
+        .ok_or_else(|| format!("o nó {no} veio sem item na resposta"))
+}
+
+fn csv(ids: &[u32]) -> String {
+    if ids.is_empty() {
+        "-".to_string()
+    } else {
+        ids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
+    }
+}
+
 fn sessao(rx: Receiver<Comando>, tx: Sender<String>) {
     let mut transporte: Option<TransporteWebSocket<FabricaNativa>> = None;
+    let mut nosso_jid: Option<BareJid> = None;
+    let mut device: Option<DispositivoOmemo> = None;
+    let mut contador_iq: u32 = 0;
     while let Ok(cmd) = rx.recv() {
         let resposta = match cmd {
             Comando::Conectar(fabrica, cfg) => {
+                nosso_jid = Some(cfg.jid.clone());
                 let mut t = TransporteWebSocket::new(fabrica);
                 match bloquear(t.conectar(&cfg)) {
                     Ok(jid) => {
@@ -243,6 +378,96 @@ fn sessao(rx: Receiver<Comando>, tx: Sender<String>) {
                     Err(e) => format!("ERRO {e}"),
                 }
             }
+            Comando::OmemoIniciar => match (&nosso_jid, &device) {
+                (_, Some(d)) => format!("OK {}", d.device_id()),
+                (Some(jid), None) => {
+                    match DispositivoOmemo::abrir(jid.clone(), None, Box::new(StoreMemoria::novo())) {
+                        Ok(d) => {
+                            let id = d.device_id();
+                            device = Some(d);
+                            format!("OK {id}")
+                        }
+                        Err(e) => format!("ERRO abrir o device: {e}"),
+                    }
+                }
+                (None, None) => "ERRO sem sessão (CONECTAR primeiro)".to_string(),
+            },
+            Comando::OmemoPublicar => {
+                let (Some(t), Some(d)) = (transporte.as_mut(), device.as_mut()) else {
+                    let _ = tx.send(
+                        "ERRO sem sessão ou sem device (CONECTAR e OMEMO_INICIAR primeiro)"
+                            .to_string(),
+                    );
+                    continue;
+                };
+                let id_device = d.device_id();
+                contador_iq += 1;
+                let id_dl = format!("omemo-devicelist-{contador_iq}");
+                let pub_dl = publicar_pep(
+                    t,
+                    &id_dl,
+                    &d.nosso_jid().clone(),
+                    pep::publicar_devicelist(&[id_device]),
+                    pep::publicar_devicelist_sem_opcoes(&[id_device]),
+                );
+                let resultado = pub_dl.and_then(|modo_dl| {
+                    let bundle = d
+                        .bundle_proprio()
+                        .map_err(|e| format!("bundle próprio: {e}"))?;
+                    contador_iq += 1;
+                    let id_b = format!("omemo-bundle-{contador_iq}");
+                    let sem = pep::publicar_bundle_sem_opcoes(id_device, &bundle);
+                    let com = pep::publicar_bundle(id_device, &bundle);
+                    publicar_pep(t, &id_b, &d.nosso_jid().clone(), com, sem)
+                        .map(|modo_b| format!("OK {modo_dl} {modo_b}"))
+                });
+                resultado.unwrap_or_else(|e| format!("ERRO {e}"))
+            }
+            Comando::OmemoLer(contato) => {
+                let (Some(t), Some(d)) = (transporte.as_mut(), device.as_mut()) else {
+                    let _ = tx.send(
+                        "ERRO sem sessão ou sem device (CONECTAR e OMEMO_INICIAR primeiro)"
+                            .to_string(),
+                    );
+                    continue;
+                };
+                contador_iq += 1;
+                let id_dl = format!("omemo-ler-lista-{contador_iq}");
+                let leitura = ler_no_pep(t, &id_dl, Some(&contato), &pep::no_devicelist())
+                    .and_then(|payload| {
+                        d.registrar_devicelist(&contato, &payload)
+                            .map_err(|e| format!("registrar a devicelist: {e}"))
+                    });
+                let resultado = leitura.and_then(|ids| {
+                    for device_id in &ids {
+                        contador_iq += 1;
+                        let id_b = format!("omemo-ler-bundle-{contador_iq}");
+                        let payload =
+                            ler_no_pep(t, &id_b, Some(&contato), &pep::no_bundle(*device_id))?;
+                        d.registrar_bundle(&contato, *device_id, &payload)
+                            .map_err(|e| format!("registrar o bundle de {device_id}: {e}"))?;
+                    }
+                    let sem = d.dispositivos_sem_sessao(&contato);
+                    Ok(format!("OK {} {}", csv(&ids), csv(&sem)))
+                });
+                resultado.unwrap_or_else(|e| format!("ERRO {e}"))
+            }
+            Comando::OmemoCifrar(para, id_msg, texto) => match device.as_mut() {
+                Some(d) => match d.cifrar(&para, &texto, &id_msg) {
+                    Ok((stanza, cobertura)) => {
+                        format!("OK {} {}", serializar(&stanza), csv(&cobertura.contato))
+                    }
+                    Err(e) => format!("ERRO cifrar: {e}"),
+                },
+                None => "ERRO device não iniciado (OMEMO_INICIAR primeiro)".to_string(),
+            },
+            Comando::OmemoDecifrar(de, stanza) => match device.as_mut() {
+                Some(d) => match d.decifrar(&de, &stanza) {
+                    Ok(texto) => format!("OK {}", Base64.encode(texto)),
+                    Err(e) => format!("ERRO decifrar: {e}"),
+                },
+                None => "ERRO device não iniciado (OMEMO_INICIAR primeiro)".to_string(),
+            },
             Comando::Enviar(el) => match transporte.as_mut() {
                 Some(t) => match bloquear(t.enviar(el)) {
                     Ok(()) => "OK".to_string(),
@@ -382,6 +607,55 @@ fn main() {
             "DERRUBAR" => {
                 let _ = tx_cmd.send(Comando::Derrubar);
                 rx_resp.recv().unwrap_or_else(|_| "ERRO a sessão morreu".to_string())
+            }
+            "OMEMO_INICIAR" if partes.len() == 1 => {
+                let _ = tx_cmd.send(Comando::OmemoIniciar);
+                rx_resp.recv().unwrap_or_else(|_| "ERRO a sessão morreu".to_string())
+            }
+            "OMEMO_PUBLICAR" if partes.len() == 1 => {
+                let _ = tx_cmd.send(Comando::OmemoPublicar);
+                rx_resp.recv().unwrap_or_else(|_| "ERRO a sessão morreu".to_string())
+            }
+            "OMEMO_LER" if partes.len() == 2 => {
+                match BareJid::from_str(partes[1]) {
+                    Ok(jid) => {
+                        let _ = tx_cmd.send(Comando::OmemoLer(jid));
+                        rx_resp.recv().unwrap_or_else(|_| "ERRO a sessão morreu".to_string())
+                    }
+                    Err(e) => format!("ERRO jid inválido: {e}"),
+                }
+            }
+            "OMEMO_CIFRAR" if partes.len() == 4 => {
+                let cmd = BareJid::from_str(partes[1])
+                    .map_err(|e| format!("jid inválido: {e}"))
+                    .and_then(|jid| {
+                        b64_texto(partes[3]).map(|texto| Comando::OmemoCifrar(jid, partes[2].to_string(), texto))
+                    });
+                match cmd {
+                    Ok(c) => {
+                        let _ = tx_cmd.send(c);
+                        rx_resp.recv().unwrap_or_else(|_| "ERRO a sessão morreu".to_string())
+                    }
+                    Err(e) => format!("ERRO {e}"),
+                }
+            }
+            "OMEMO_DECIFRAR" if partes.len() == 3 => {
+                let cmd = BareJid::from_str(partes[1])
+                    .map_err(|e| format!("jid inválido: {e}"))
+                    .and_then(|jid| {
+                        b64_texto(partes[2]).and_then(|texto| {
+                            Element::from_reader(&mut Cursor::new(texto.as_bytes()))
+                                .map(|el| Comando::OmemoDecifrar(jid, el))
+                                .map_err(|e| format!("xml: {e}"))
+                        })
+                    });
+                match cmd {
+                    Ok(c) => {
+                        let _ = tx_cmd.send(c);
+                        rx_resp.recv().unwrap_or_else(|_| "ERRO a sessão morreu".to_string())
+                    }
+                    Err(e) => format!("ERRO {e}"),
+                }
             }
             outro => format!("ERRO comando desconhecido: {outro}"),
         };

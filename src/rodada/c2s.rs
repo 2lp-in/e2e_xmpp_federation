@@ -29,6 +29,7 @@ fn pedido(direct_tls: bool) -> Pedido {
             dialback: true,
             websocket: false,
             direct_tls,
+            pep: false,
         },
     }
 }
@@ -980,6 +981,7 @@ fn pedido_openfire() -> Pedido {
             dialback: true,
             websocket: false,
             direct_tls: true,
+            pep: false,
         },
     }
 }

@@ -32,6 +32,7 @@ fn capacidades() -> Capacidades {
         // declara o que o artefato pinado tem — o spike do
         // ticket confere contra o 23.10-1 antes da rodada.
         direct_tls: true,
+        pep: false,
     }
 }
 

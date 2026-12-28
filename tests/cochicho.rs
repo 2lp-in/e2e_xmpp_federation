@@ -39,7 +39,7 @@ fn trilha_cochicho_prosody_mede_a_coreografia_pelo_transporte() {
     // O SUT é identificado pela versão: o commit
     // pinado da main do Lauda vai no nome do SUT.
     assert!(
-        t.sut.contains("446499999e52"),
+        t.sut.contains("e822966e901e"),
         "sut sem o commit pinado: {}",
         t.sut
     );
@@ -60,19 +60,18 @@ fn trilha_cochicho_prosody_mede_a_coreografia_pelo_transporte() {
         "C2 devia ser não suportado (declarado), veio {}",
         c2.resultado.rotulo()
     );
-    // A família OMEMO estreia sem implementação na
-    // versão pinada, com a fonte no detalhe.
+    // A família OMEMO no pino novo (#57): o device
+    // OMEMO está na main do Lauda (lauda#270 fechado,
+    // PR lauda#282 mergeado) e as três células medem
+    // de verdade, dirigidas pela ponta.
     for f in ["OM1", "OM2", "OM3"] {
         let c = t.celula(f).unwrap_or_else(|| panic!("sem célula {f}"));
-        match &c.resultado {
-            Resultado::SemImplementacao(detalhe) => {
-                assert!(
-                    detalhe.contains("lauda#270"),
-                    "{f}: fonte da ausência sem o gate: {detalhe}"
-                );
-            }
-            outro => panic!("{f} devia ser sem implementação, veio {}", outro.rotulo()),
-        }
+        assert!(
+            matches!(c.resultado, Resultado::Passa),
+            "{f} devia passar com o device OMEMO dirigido pela ponta, veio {} — {:?}",
+            c.resultado.rotulo(),
+            c.resultado.detalhe()
+        );
     }
 }
 
@@ -162,6 +161,7 @@ fn prosody_com_websocket_declarado_passa_no_contrato() {
             // tem s2s em TLS direto (ver o pedido da
             // trilha em src/rodada/cochicho.rs).
             direct_tls: false,
+            pep: false,
         },
     };
     let mut d = ProsodyDriver::novo();

@@ -36,6 +36,7 @@ fn capacidades() -> Capacidades {
         // O Prosody 0.12 não oferece s2s em TLS direto; a
         // bancada não declara o que o artefato não tem.
         direct_tls: false,
+        pep: false,
     }
 }
 
